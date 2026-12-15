@@ -109,7 +109,7 @@ pub fn drawImgui(self: *@This(), _: *shared.GameWorld, ctx: engine.engine.system
             var buf: [64]u8 = undefined;
             const zbuf = std.fmt.bufPrintSentinel(&buf, "{s}", .{entry.key_ptr.*}, 0) catch @panic("Buffer couldnt print??");
             imgui.Text(zbuf);
-            imgui.Image(entry.value_ptr.*, imgui.ImVec2{ .x = 400, .y = 400 });
+            imgui.Image(entry.value_ptr.*, imgui.ImVec2{ .x = 600, .y = 600 });
         }
     }
 }

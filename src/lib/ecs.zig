@@ -642,7 +642,7 @@ test "ECS Entity Management" {
         \\
     , .{});
 
-    const MyEcs = EntityStore(.{
+    const MyEntityStore = EntityStore(.{
         .max_entities = 5,
         .Components = struct {
             somecomponent: bool,
@@ -650,12 +650,12 @@ test "ECS Entity Management" {
             someothercomponent: u32,
         },
     });
-    var ecs = try MyEcs.init(a);
+    var ecs = try MyEntityStore.init(a);
     defer ecs.deinit(a);
 
     // Entity Initialization
     // ---
-    const entity_a: MyEcs.EntityHandle = a: {
+    const entity_a: MyEntityStore.EntityHandle = a: {
         var handle = try ecs.entities.register(null);
         const someother: u32 = 5;
         handle.addComponent(.someothercomponent, someother);
@@ -664,7 +664,7 @@ test "ECS Entity Management" {
         break :a handle;
     };
 
-    const entity_b: MyEcs.EntityHandle = a: {
+    const entity_b: MyEntityStore.EntityHandle = a: {
         var handle = try ecs.entities.register(null);
         const someother: u32 = 7;
         handle.addComponent(.someothercomponent, someother);
@@ -673,7 +673,7 @@ test "ECS Entity Management" {
         break :a handle;
     };
 
-    var entity_c: MyEcs.EntityHandle = a: {
+    var entity_c: MyEntityStore.EntityHandle = a: {
         const handle = try ecs.entities.register(null);
         break :a handle;
     };
@@ -682,19 +682,19 @@ test "ECS Entity Management" {
     // ---
     {
         const got = ecs.components.get(.someothercomponent, entity_a.index) orelse std.debug.panic("Nothing at index: {d}", .{entity_a.index});
-        try std.testing.expectEqual(got, MyEcs.Meta.ComponentUnion{ .someothercomponent = 5 });
+        try std.testing.expectEqual(got, MyEntityStore.Meta.ComponentUnion{ .someothercomponent = 5 });
     }
     {
         const got = ecs.components.get(.somecomponent, entity_a.index) orelse @panic("Nothing at that index");
-        try std.testing.expectEqual(got, MyEcs.Meta.ComponentUnion{ .somecomponent = false });
+        try std.testing.expectEqual(got, MyEntityStore.Meta.ComponentUnion{ .somecomponent = false });
     }
     {
         const got = ecs.components.get(.someothercomponent, entity_b.index) orelse @panic("Nothing at that index");
-        try std.testing.expectEqual(got, MyEcs.Meta.ComponentUnion{ .someothercomponent = 7 });
+        try std.testing.expectEqual(got, MyEntityStore.Meta.ComponentUnion{ .someothercomponent = 7 });
     }
     {
         const got = ecs.components.get(.somecomponent, entity_b.index) orelse @panic("Nothing at that index");
-        try std.testing.expectEqual(got, MyEcs.Meta.ComponentUnion{ .somecomponent = true });
+        try std.testing.expectEqual(got, MyEntityStore.Meta.ComponentUnion{ .somecomponent = true });
     }
     {
         const got = ecs.components.get(.somecomponent, entity_c.index);
@@ -704,10 +704,10 @@ test "ECS Entity Management" {
     var all: [5]u32 = undefined;
     @memset(&all, 0);
 
-    const query = MyEcs.Query{
+    const query = MyEntityStore.Query{
         .is = .{
             .rule = .exact,
-            .sig = MyEcs.Signature.initMany(&[_]MyEcs.Meta.ComponentTag{
+            .sig = MyEntityStore.Signature.initMany(&[_]MyEntityStore.Meta.ComponentTag{
                 .somecomponent,
                 .someothercomponent,
             }),
@@ -717,7 +717,7 @@ test "ECS Entity Management" {
     const iter = ecs.queryEntities(query);
 
     const containsEntityWithId = struct {
-        fn contains(qu: MyEcs.QueryIterator, id: u32) bool {
+        fn contains(qu: MyEntityStore.QueryIterator, id: u32) bool {
             var clone = qu;
             while (clone.next()) |handle| {
                 if (handle.identifier.* == id) {
@@ -734,9 +734,9 @@ test "ECS Entity Management" {
     // ---
 
     {
-        const removed = ecs.components.removeWithReturn(MyEcs.Meta.ComponentTag.somecomponent, entity_a.index) orelse @panic("nothing at that index");
+        const removed = ecs.components.removeWithReturn(MyEntityStore.Meta.ComponentTag.somecomponent, entity_a.index) orelse @panic("nothing at that index");
         try std.testing.expectEqual(removed.somecomponent, false);
-        try std.testing.expectEqual(null, ecs.components.get(MyEcs.Meta.ComponentTag.somecomponent, entity_a.index));
+        try std.testing.expectEqual(null, ecs.components.get(MyEntityStore.Meta.ComponentTag.somecomponent, entity_a.index));
     }
 
     // Entity Index Storage
@@ -758,7 +758,7 @@ test "ECS Entity Management" {
         const got = ecs.components.get(.othercomponent, entity_c.index);
         try std.testing.expectEqual(val, got.?.othercomponent);
 
-        const entity_d: MyEcs.EntityHandle = a: {
+        const entity_d: MyEntityStore.EntityHandle = a: {
             const handle = try ecs.entities.register(null);
             break :a handle;
         };
@@ -773,13 +773,13 @@ test "ECS Entity Management" {
         struct {
             call_count: u32,
 
-            pub fn startup(self: *@This(), myecs: *MyEcs) anyerror!void {
+            pub fn startup(self: *@This(), myecs: *MyEntityStore) anyerror!void {
                 self.call_count += 1;
                 _ = myecs;
             }
-            pub fn run(self: *@This(), myecs: *MyEcs) anyerror!void {
+            pub fn run(self: *@This(), myecs: *MyEntityStore) anyerror!void {
                 const q =
-                    MyEcs.Query{ .is = MyEcs.QueryStatement{
+                    MyEntityStore.Query{ .is = MyEntityStore.QueryStatement{
                         .rule = .at_least,
                         .sig = .initOne(.someothercomponent),
                     } };

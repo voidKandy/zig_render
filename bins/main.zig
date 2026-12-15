@@ -21,8 +21,8 @@ pub const std_options = std.Options{
     .log_level = .debug,
 };
 
-const Engine = core.engine.Engine.EngineType(shared.SystemManager, shared.GameWorld);
-const CoreEngine = core.engine.Engine;
+const Ecs = core.engine.Engine.Ecs(shared.SystemManager, shared.GameWorld);
+const Engine = core.engine.Engine;
 
 pub fn main(init: std.process.Init) std.mem.Allocator.Error!void {
     var a = init.arena.allocator();
@@ -108,56 +108,56 @@ pub fn main(init: std.process.Init) std.mem.Allocator.Error!void {
         .meshes2D = &[_]core.resources.Manager.Mesh2DCreateInfo{},
         .meshes3D = meshes_objects,
     };
-    var core_engine = CoreEngine.init(
+    var core_engine = Engine.init(
         a,
         init.io,
         resources_ci,
-        shared.systems.Camera.CAMERA_SET_NAME,
+        shared.systems.Camera.CAMERA_SET_NAMES,
         null,
     );
 
-    var consumer_engine = Engine{
-        .world = try shared.GameWorld.init(core_engine.allocs.std),
+    var ecs = Ecs{
+        .entities = try shared.GameWorld.init(core_engine.allocs.std),
         .systems = shared.SystemManager{},
     };
     defer {
-        consumer_engine.world.deinit(core_engine.allocs.std);
-        consumer_engine.systems.deinit(core_engine.allocs, core_engine.logical_device.handle, core_engine.alloc_cbs);
+        ecs.entities.deinit(core_engine.allocs.std);
+        ecs.systems.deinit(core_engine.allocs, core_engine.logical_device.handle, core_engine.alloc_cbs);
         core_engine.deinit();
     }
 
-    try initSystems(core_engine.allocs.std, &consumer_engine, &core_engine);
+    try initSystems(core_engine.allocs.std, &ecs, &core_engine);
 
     core_engine.initImgui();
-    consumer_engine.registerSets(&core_engine);
+    ecs.registerSets(&core_engine);
     core_engine.uploadResources();
-    consumer_engine.updateSets(&core_engine);
-    consumer_engine.initPipelines(&core_engine);
+    ecs.updateSets(&core_engine);
+    ecs.initPipelines(&core_engine);
 
     core_engine.physics.createMeshColliders(
         core_engine.allocs.std,
         &core_engine.resources.meshes3D,
     ) catch @panic("OOM");
 
-    createEntities(&consumer_engine.world, &core_engine.resources, &core_engine.physics);
-    consumer_engine.run(&core_engine);
+    createEntities(a, &ecs.entities, &core_engine.resources, &core_engine.physics, &debug_mat);
+    ecs.run(&core_engine);
 }
 
 fn initSystems(
     a: std.mem.Allocator,
-    consumer_engine: *Engine,
-    core_engine: *CoreEngine,
+    ecs: *Ecs,
+    engine: *Engine,
 ) std.mem.Allocator.Error!void {
-    const camera = try shared.systems.Camera.init(a, &core_engine.resources, core_engine.renderer.swapchain.extent);
-    consumer_engine.systems.addSystem(.Camera, camera);
-    try consumer_engine.systems.initSystemEntities(.Camera, &consumer_engine.world, &core_engine.resources);
+    const camera = try shared.systems.Camera.init(a, &engine.resources, engine.renderer.swapchain.extent);
+    ecs.systems.addSystem(.Camera, camera);
+    try ecs.systems.initSystemEntities(.Camera, &ecs.entities, &engine.resources);
 
-    const draw_background = try shared.systems.DrawBackground.init(a, &core_engine.resources, core_engine.renderer.swapchain.extent);
-    consumer_engine.systems.addSystem(.DrawBackground, draw_background);
-    try consumer_engine.systems.initSystemEntities(.DrawBackground, &consumer_engine.world, &core_engine.resources);
+    const draw_background = try shared.systems.DrawBackground.init(a, &engine.resources, engine.renderer.swapchain.extent);
+    ecs.systems.addSystem(.DrawBackground, draw_background);
+    try ecs.systems.initSystemEntities(.DrawBackground, &ecs.entities, &engine.resources);
 
     const maze_system_ci = shared.systems.Maze.CreateInfo{
-        .main_camera_entity = consumer_engine.systems.plexe.Camera.?.main_camera_entity.?,
+        .main_camera_entity = ecs.systems.plexe.Camera.?.main_camera_entity.?,
         .push_constants = shared.systems.Maze.PushConstants{
             .width = 10,
             .height = 10,
@@ -187,51 +187,92 @@ fn initSystems(
         },
     };
 
-    const maze = try shared.systems.Maze.init(a, &core_engine.resources, maze_system_ci);
-    consumer_engine.systems.addSystem(.Maze, maze);
-    try consumer_engine.systems.initSystemEntities(.Maze, &consumer_engine.world, &core_engine.resources);
+    const maze = try shared.systems.Maze.init(a, &engine.resources, maze_system_ci);
+    ecs.systems.addSystem(.Maze, maze);
+    try ecs.systems.initSystemEntities(.Maze, &ecs.entities, &engine.resources);
 
     const debug = shared.systems.Debug{};
-    consumer_engine.systems.addSystem(.Debug, debug);
-    try consumer_engine.systems.initSystemEntities(.Debug, &consumer_engine.world, &core_engine.resources);
+    ecs.systems.addSystem(.Debug, debug);
+    try ecs.systems.initSystemEntities(.Debug, &ecs.entities, &engine.resources);
 }
 
 fn createEntities(
+    a: std.mem.Allocator,
     world: *shared.GameWorld,
     resources: *const core.resources.Manager,
     physics: *const core.engine.Physics,
+    debug_mtl: *const core.loaders.mtl.MtlFile,
 ) void {
-    for ([_]struct { []const u8, []const u8 }{
-        .{
-            "viking_room.obj",
-            "debug.gray",
-        },
-        .{
-            "suzanne.obj",
-            "debug.blue",
-        },
-    }, 0..) |names, i| {
+    monkey_pile: {
+        const obj_name =
+            "suzanne.obj";
+
+        const h: u32 = 5;
+        const w: u32 = 5;
+        const spacing: f32 = 1.5;
+
+        for (0..h) |y| {
+            for (0..w) |x| {
+                const mat = debug_mtl.materials[@mod(y + x, debug_mtl.materials.len - 1)];
+                const mtl_name = a.print("{s}.{s}", .{ debug_mtl.name, mat.name }) catch @panic("OOM");
+                defer a.free(mtl_name);
+
+                var ent = world.entities.register(null) catch @panic("OOM");
+
+                ent.addComponent(.mesh3D, core.engine.world.MaterialMesh3D.fromNames(
+                    resources,
+                    .{ .mesh = obj_name, .material = mtl_name },
+                ));
+
+                const position = Vec3{
+                    .x = @as(f32, @floatFromInt(x)) * spacing,
+                    .y = @as(f32, @floatFromInt(y)) * spacing + 0.5,
+                    .z = 0.0,
+                };
+
+                const tx = core.engine.world.WorldTransform{
+                    .position = position,
+                };
+                ent.addComponent(.world_transform, tx);
+
+                var body_def = core.clibs.box3d.DefaultBodyDef();
+                body_def.type = core.clibs.box3d.BODY_TYPE_DYNAMIC;
+                body_def.position = core.bindings.box3d_usage.fromCoreVec3(position);
+                body_def.userData = @ptrCast(@constCast(ent.identifier));
+
+                const body_id = core.clibs.box3d.CreateBody(physics.world, &body_def);
+
+                ent.addComponent(.rigid_body, core.engine.world.RigidBody{
+                    .id = body_id,
+                });
+
+                const hull = physics.colliders.get(obj_name).?;
+                var shape_def = core.clibs.box3d.DefaultShapeDef();
+                _ = core.clibs.box3d.CreateHullShape(body_id, &shape_def, hull);
+            }
+        }
+
+        break :monkey_pile;
+    }
+
+    room_at_origin: {
+        const names =
+            .{
+                "viking_room.obj",
+                "debug.gray",
+            };
+
         var ent = world.entities.register(null) catch @panic("OOM");
         ent.addComponent(.mesh3D, core.engine.world.MaterialMesh3D.fromNames(
             resources,
             .{ .mesh = names.@"0", .material = names.@"1" },
         ));
 
-        var tx = core.engine.world.WorldTransform{};
-        tx.position = .{
-            .x = 0.0,
-            .y = @as(f32, @floatFromInt(i)) + @as(f32, @floatFromInt(i)) * 1.5,
-            .z = 0.0,
-        };
+        const tx = core.engine.world.WorldTransform{};
         ent.addComponent(.world_transform, tx);
 
         var body_def = core.clibs.box3d.DefaultBodyDef();
         body_def.type = core.clibs.box3d.BODY_TYPE_DYNAMIC;
-        body_def.position = .{
-            .x = 0.0,
-            .y = @as(f32, @floatFromInt(i)) + @as(f32, @floatFromInt(i)) * 1.5,
-            .z = 0.0,
-        };
         body_def.userData = @ptrCast(@constCast(ent.identifier));
 
         const body_id = core.clibs.box3d.CreateBody(physics.world, &body_def);
@@ -243,9 +284,10 @@ fn createEntities(
         const hull = physics.colliders.get(names.@"0").?;
         var shape_def = core.clibs.box3d.DefaultShapeDef();
         _ = core.clibs.box3d.CreateHullShape(body_id, &shape_def, hull);
+        break :room_at_origin;
     }
 
-    {
+    floor: {
         var ent = world.entities.register(null) catch @panic("OOM");
 
         var tx = core.engine.world.WorldTransform{};
@@ -275,6 +317,7 @@ fn createEntities(
         var shape_def = core.clibs.box3d.DefaultShapeDef();
         shape_def.density = 0.0;
         _ = core.clibs.box3d.CreateHullShape(body_id, &shape_def, hull);
+        break :floor;
     }
 
     // for (self.meshes2D.ranges.items) |ranges| {

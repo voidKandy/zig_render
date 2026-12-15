@@ -275,8 +275,8 @@ pub fn instancesFromWorld(self: *@This(), World: type, a: std.mem.Allocator, wor
 pub fn drawImgui(self: *@This(), ctx: core.engine.systems.DrawImguiContext) void {
     var open = true;
     const shown = imgui.Begin("Mesh2D Rendering", &open, core.clibs.imgui.WINDOW_ALWAYS_AUTO_RESIZE);
-    if (!shown) return;
     defer imgui.End();
+    if (!shown) return;
 
     var iter = self.ranges.iterator();
 

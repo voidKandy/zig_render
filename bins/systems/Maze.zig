@@ -240,7 +240,10 @@ pub fn initComputePipelines(
     alloc_cbs: ?*vk.AllocationCallbacks,
 ) void {
     const layouts = ComputePipeline.Description.Layouts.init(.{
-        .camera = resources.mapped_buffers.buffer_set_layouts.get(shared.systems.Camera.CAMERA_SET_NAME).?.layout,
+        .camera = resources.mapped_buffers.buffer_set_layouts.get(
+            // this is fine because all cameras have the same layout
+            shared.systems.Camera.CAMERA_SET_NAMES[0],
+        ).?.layout,
         .maze_texture = resources.materials.writable_textures_descriptor_set_layouts.get(COMPUTE_MAZE_SET_NAME).?.layout,
         .maze_buffer = resources.mapped_buffers.buffer_set_layouts.get(COMPUTE_MAZE_SET_NAME).?.layout,
     });
@@ -273,7 +276,11 @@ pub fn registerSets(a: std.mem.Allocator, device: vk.Device, resources: *engine.
     );
 }
 
-pub fn syncResources(self: *@This(), alloc_resources: engine.resources.Manager.AllocatedData) void {
+pub fn syncResources(
+    self: *@This(),
+    alloc_resources: engine.resources.Manager.AllocatedData,
+    _: usize,
+) void {
     if (self.needs_gpu_sync) {
         const aligned_maze: [*]GPUMazeCell = @ptrCast(
             @alignCast(alloc_resources.mapped_buffers.buffers.get(MAZE_RESOURCE_NAME).?.mapped),
@@ -316,11 +323,17 @@ pub fn recordComputeCommands(
     allocated_resources: engine.resources.Manager.AllocatedData,
     _: engine.engine.Renderer.Swapchain,
     cmd: vk.CommandBuffer,
+    frame_idx: u32,
     _: u32,
 ) void {
     self.pipeline.bind(cmd);
     const sets = [_]vk.DescriptorSet{
-        allocated_resources.mapped_buffers.buffer_sets.get(shared.systems.Camera.CAMERA_SET_NAME).?.set,
+        allocated_resources.mapped_buffers.buffer_sets.get(shared.systems.Camera.CAMERA_SET_NAMES[
+            @as(
+                usize,
+                @intCast(frame_idx),
+            )
+        ]).?.set,
         allocated_resources.materials.writable_textures_descriptor_sets.get(COMPUTE_MAZE_SET_NAME).?.set,
         allocated_resources.mapped_buffers.buffer_sets.get(COMPUTE_MAZE_SET_NAME).?.set,
     };
@@ -422,7 +435,7 @@ const ComputePipeline = struct {
         vk.DestroyPipelineLayout(device, self.layout, alloc_cbs);
     }
 
-    pub fn init(
+    fn init(
         device: vk.Device,
         layouts: Description.Layouts,
         alloc_cbs: ?*vk.AllocationCallbacks,

@@ -17,14 +17,26 @@ SubpassInput<float4> gAlbedo;
 
 [[vk::input_attachment_index(4)]]
 [[vk::binding(4, 0)]]
+SubpassInput<float4> gEntity;
+
+[[vk::input_attachment_index(5)]]
+[[vk::binding(5, 0)]]
 SubpassInput<float4> gSSAO;
 
+[[vk::binding(0, 1)]]
+RWStructuredBuffer<uint> PickedEntity;
+
 [[vk::push_constant]]
-ConstantBuffer<DitherParams> Dither;
+ConstantBuffer<PushConstants> Pc;
 
 // clang-format on
 struct FragOut {
     float4 color : SV_Target0;
+};
+
+struct PushConstants {
+    DitherParams ditherParams;
+    float2 pointerCoords;
 };
 
 struct DitherParams {
@@ -36,8 +48,8 @@ struct DitherParams {
 };
 
 bool getValue(float brightness, float ao, float2 pos) {
-    float gridSize = clamp(Dither.gridSize * max(ao, 0.1), 1.0, 20.0);
-    // float gridSize = Dither.gridSize;
+    float gridSize = clamp(Pc.ditherParams.gridSize * max(ao, 0.1), 1.0, 20.0);
+    // float gridSize = Pc.ditherParams.gridSize;
 
     if (brightness > 16.0 / 17.0)
         return false;
@@ -89,11 +101,21 @@ FragOut fragmentMain(float4 fragCoord : SV_Position) {
     // clang-format on
     FragOut output;
 
+    if (all(int2(fragCoord.xy) == int2(Pc.pointerCoords))) {
+        uint4 b = uint4(round(gEntity.SubpassLoad() * 255.0));
+        PickedEntity[0] = b.r | (b.g << 8) | (b.b << 16) | (b.a << 24);
+    }
+
     float depth = gDepth.SubpassLoad().x;
 
     if (depth >= 1.0) {
         discard;
     }
+
+    uint4 b = uint4(round(gEntity.SubpassLoad() * 255.0));
+    uint entityId = b.r | (b.g << 8) | (b.b << 16) | (b.a << 24);
+
+    bool isPicked = entityId == PickedEntity[0];
 
     float3 normal = normalize(gNormal.SubpassLoad().xyz);
     float3 position = gPosition.SubpassLoad().xyz;
@@ -105,7 +127,7 @@ FragOut fragmentMain(float4 fragCoord : SV_Position) {
 
     float luminance = dot(baseColor, float3(1.0, 1.0, 1.0));
 
-    if (Dither.grayscaleOnly > 0) {
+    if (Pc.ditherParams.grayscaleOnly > 0) {
         baseColor = float3(luminance);
     }
 
@@ -113,8 +135,12 @@ FragOut fragmentMain(float4 fragCoord : SV_Position) {
     // bool dithered = getValue(dot(baseColor, float3(0.2126, 0.7152, 0.0722)), ao, fragCoord.xy);
     baseColor = dithered ? float3(0.0) : baseColor;
 
-    if (Dither.invertColor > 0) {
+    if (Pc.ditherParams.invertColor > 0) {
         baseColor = 1.0 - baseColor;
+    }
+
+    if (isPicked) {
+        baseColor = lerp(baseColor, float3(1.0, 0.5, 0.0), 0.35);
     }
 
     output.color = float4(baseColor, 1.0);
@@ -126,5 +152,6 @@ FragOut fragmentMain(float4 fragCoord : SV_Position) {
 float4 vertexMain(uint vertexID : SV_VertexID) : SV_Position {
     // clang-format on
     float2 pos = float2(vertexID & 2, (vertexID << 1) & 2) * 2.0 - 1.0;
+
     return float4(pos, 0.0, 1.0);
 }

@@ -17,24 +17,35 @@ pub const GPUData = struct {
     proj: Mat4,
 };
 
-pub const CAMERA_SET_NAME = "camera_set";
-pub const CAMERA_RESOURCE_NAME = "camera";
+const N = engine.engine.Engine.MAX_FRAMES_IN_FLIGHT;
+
+pub const CAMERA_BUFFER_NAMES = blk: {
+    var n: [N][]const u8 = undefined;
+    for (&n, 0..) |*s, i| s.* = std.fmt.comptimePrint("camera{d}", .{i});
+    break :blk n;
+};
+pub const CAMERA_SET_NAMES = blk: {
+    var n: [N][]const u8 = undefined;
+    for (&n, 0..) |*s, i| s.* = std.fmt.comptimePrint("camera_set{d}", .{i});
+    break :blk n;
+};
+
+// pub const CAMERA_SET_NAME = "camera_set";
+// pub const CAMERA_RESOURCE_NAME = "camera";
 
 pub fn init(
     a: std.mem.Allocator,
     resources: *engine.resources.Manager,
     swapchain_extent: vk.Extent2D,
 ) std.mem.Allocator.Error!@This() {
-    try resources.mapped_buffers.creates.put(
-        a,
-        CAMERA_RESOURCE_NAME,
-        .{
+    inline for (CAMERA_BUFFER_NAMES) |name| {
+        try resources.mapped_buffers.creates.put(a, name, .{
             .alloc_size = @sizeOf(GPUData),
             .buffer_usage = vk.BUFFER_USAGE_UNIFORM_BUFFER_BIT,
             .mem_usage = engine.clibs.vma.MEMORY_USAGE_CPU_TO_GPU,
             .flags = 0,
-        },
-    );
+        });
+    }
 
     return .{
         .screen_extent = swapchain_extent,
@@ -71,37 +82,39 @@ pub fn registerSets(
     resources: *engine.resources.Manager,
     alloc_cbs: ?*vk.AllocationCallbacks,
 ) std.mem.Allocator.Error!void {
-    try resources.mapped_buffers.createAndRegisterBufferSetLayout(
-        a,
-        CAMERA_SET_NAME,
-        &[_]engine.resources.MappedBuffers.CreateBufferInfo{
-            .{
-                .name = CAMERA_RESOURCE_NAME,
+    inline for (CAMERA_SET_NAMES, CAMERA_BUFFER_NAMES) |set_name, buf_name| {
+        try resources.mapped_buffers.createAndRegisterBufferSetLayout(
+            a,
+            set_name,
+            &[_]engine.resources.MappedBuffers.CreateBufferInfo{.{
+                .name = buf_name,
                 .descriptor_type = vk.DESCRIPTOR_TYPE_UNIFORM_BUFFER,
                 .binding = 0,
                 .stage_flags = vk.SHADER_STAGE_VERTEX_BIT | vk.SHADER_STAGE_COMPUTE_BIT | vk.SHADER_STAGE_FRAGMENT_BIT,
-            },
-        },
-        device,
-        alloc_cbs,
-    );
+            }},
+            device,
+            alloc_cbs,
+        );
+    }
 }
 
 pub fn updateSets(
     device: vk.Device,
     allocated_resources: *engine.resources.Manager.AllocatedData,
 ) void {
-    allocated_resources.mapped_buffers.updateBufferSet(
-        device,
-        CAMERA_SET_NAME,
-    );
+    inline for (CAMERA_SET_NAMES) |name|
+        allocated_resources.mapped_buffers.updateBufferSet(device, name);
 }
 
-pub fn syncResources(self: *@This(), alloc_resources: engine.resources.Manager.AllocatedData) void {
-    const aligned: *GPUData = @ptrCast(
-        @alignCast(alloc_resources.mapped_buffers.buffers.get(CAMERA_RESOURCE_NAME).?.mapped),
-    );
-    aligned.* = self.gpu_camera.?;
+pub fn syncResources(
+    self: *@This(),
+    alloc_resources: engine.resources.Manager.AllocatedData,
+    frame_idx: usize,
+) void {
+    const dst: *GPUData = @ptrCast(@alignCast(
+        alloc_resources.mapped_buffers.buffers.get(CAMERA_BUFFER_NAMES[frame_idx]).?.mapped,
+    ));
+    dst.* = self.gpu_camera.?;
 }
 
 pub fn update(self: *@This(), world: *shared.GameWorld, ctx: engine.engine.systems.UpdateContext) void {
@@ -279,8 +292,8 @@ pub const Controller = struct {
         if (input.isDown(.S)) self.processKeyboard(transform, .backward, dt);
         if (input.isDown(.A)) self.processKeyboard(transform, .left, dt);
         if (input.isDown(.D)) self.processKeyboard(transform, .right, dt);
-        self.processMouseMovement(&transform.rotation, input.mouse_delta.x, input.mouse_delta.y);
-        self.processMouseScroll(input.scroll);
+        self.processMouseMovement(&transform.rotation, input.mouse.delta.x, input.mouse.delta.y);
+        self.processMouseScroll(input.mouse.scroll);
         gpu_data.* = self.gpuData(transform);
     }
 

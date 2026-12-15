@@ -17,8 +17,8 @@ pub const MaterialMesh3D = struct {
         },
     ) @This() {
         return .{
-            .material_index = @intCast(resources.materials.material_indices.get(names.material) orelse @panic("NO MATERIAL WITH NAME")),
-            .mesh_index = @intCast(resources.meshes3D.mesh_indices.get(names.mesh) orelse @panic("NO MESH WITH NAME")),
+            .material_index = @intCast(resources.materials.material_indices.get(names.material) orelse std.debug.panic("NO MATERIAL WITH NAME: '{s}'", .{names.material})),
+            .mesh_index = @intCast(resources.meshes3D.mesh_indices.get(names.mesh) orelse std.debug.panic("NO MESH WITH NAME: '{s}'", .{names.mesh})),
         };
     }
 };
@@ -84,7 +84,7 @@ pub const RenderComponents = struct {
     rigid_body: RigidBody,
 };
 
-pub inline fn GameWorldType(options: core.lib.ecs.EcsOptions) type {
+pub inline fn GameWorld(options: core.lib.ecs.EcsOptions) type {
     return core.lib.ecs.EntityStore(.{
         .max_entities = options.max_entities,
         .Components = @Struct(

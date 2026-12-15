@@ -1,10 +1,11 @@
 struct CameraUniform {
-  float4x4 view;
-  float4x4 proj;
+    float4x4 view;
+    float4x4 proj;
 }
 
-[[vk::binding(0,0)]]
-ConstantBuffer<CameraUniform> Camera;
+[[vk::binding(0, 0)]]
+ConstantBuffer<CameraUniform>
+    Camera;
 
 [[vk::binding(0, 1)]]
 SamplerState Sampler;
@@ -18,15 +19,9 @@ static int DEPTH_TEXTURE_INDEX = 0;
 static int POSITIONS_TEXTURE_INDEX = 1;
 static int NORMALS_TEXTURE_INDEX = 2;
 
-
 float4 sampleMaterial(uint materialIndex, float2 uv) {
-    return Textures[NonUniformResourceIndex(materialIndex)].Sample(
-       Sampler,
-       uv
-    );
+    return Textures[NonUniformResourceIndex(materialIndex)].Sample(Sampler, uv);
 }
-
-
 
 struct VertOut {
     float4 position : SV_Position;
@@ -35,22 +30,22 @@ struct VertOut {
 
 struct FragOut {
     float4 color : SV_Target0;
- };
+};
 
-static const uint KERNEL_SIZE = 16;
 static const float radius = 0.5;
 static const float bias = 0.001;
-
 
 #define KERNEL_SIZE 16
 #define PI 3.14159265359
 
-static const uint BAYER4[16] = {
-     0,  8,  2, 10,
-    12,  4, 14,  6,
-     3, 11,  1,  9,
-    15,  7, 13,  5
+// clang-format off
+static const uint BAYER4[KERNEL_SIZE] = {
+    0, 8, 2, 10,
+    12, 4, 14, 6,
+    3, 11, 1, 9,
+    15, 7, 13, 5
 };
+// clang-format on
 
 float getDitherRotation(float2 pixel) {
     uint2 p = uint2(pixel) & 3;
@@ -86,8 +81,7 @@ float3 getKernelSample(uint i) {
     return sample * scale;
 }
 
-float LinearizeDepth(float2 uv)
-{
+float LinearizeDepth(float2 uv) {
     float A = Camera.proj[2][2];
     float B = Camera.proj[2][3];
 
@@ -96,49 +90,32 @@ float LinearizeDepth(float2 uv)
     return B / (z + A);
 }
 
-[shader("vertex")]
-VertOut vertexMain(uint vertexID : SV_VertexID) {
-  VertOut output;
-  float2 pos = float2(
-    vertexID & 2,
-    (vertexID << 1) & 2
-);
+// clang-format off
+[shader("vertex")] VertOut vertexMain(uint vertexID : SV_VertexID) {
+    // clang-format on
+    VertOut output;
+    float2 pos = float2(vertexID & 2, (vertexID << 1) & 2);
 
-  output.position = float4(pos * 2.0 - 1.0, 0.0, 1.0);
-  output.uv = pos;
-  return output;
+    output.position = float4(pos * 2.0 - 1.0, 0.0, 1.0);
+    output.uv = pos;
+    return output;
 }
 
-[shader("fragment")]
-FragOut fragmentMain(VertOut input)
-{
+    // clang-format off
+[shader("fragment")] FragOut fragmentMain(VertOut input) {
+    // clang-format on
     FragOut output;
 
-    // Read G-buffer.
-    float3 fragPos = sampleMaterial(
-        POSITIONS_TEXTURE_INDEX,
-        input.uv
-    ).xyz;
+    float3 fragPos = sampleMaterial(POSITIONS_TEXTURE_INDEX, input.uv).xyz;
 
-    float3 normal = normalize(
-        sampleMaterial(
-            NORMALS_TEXTURE_INDEX,
-            input.uv
-        ).xyz
-    );
+    float3 normal = normalize(sampleMaterial(NORMALS_TEXTURE_INDEX, input.uv).xyz);
 
-    float3 fragViewPos = mul(
-        Camera.view,
-        float4(fragPos, 1.0)
-    ).xyz;
+    float3 fragViewPos = mul(Camera.view, float4(fragPos, 1.0)).xyz;
 
-    float3 normalView = normalize(
-        mul((float3x3)Camera.view, normal)
-    );
+    float3 normalView = normalize(mul((float3x3)Camera.view, normal));
 
     float depth = sampleMaterial(DEPTH_TEXTURE_INDEX, input.uv).r;
-    if (depth >= 0.999999)
-    {
+    if (depth >= 0.999999) {
         output.color = float4(1.0, 1.0, 1.0, 1.0);
         return output;
     }
@@ -155,52 +132,33 @@ FragOut fragmentMain(VertOut input)
     if (abs(dot(randomVec, normalView)) > 0.99)
         randomVec = float3(0.0, 1.0, 0.0);
 
-    float3 tangent = normalize(
-        randomVec - normalView * dot(randomVec, normalView)
-    );
+    float3 tangent = normalize(randomVec - normalView * dot(randomVec, normalView));
 
     float3 bitangent = cross(normalView, tangent);
 
     float3x3 TBN = float3x3(tangent, bitangent, normalView);
 
-    
     float occlusion = 0.0;
     float validSamples = 0.0;
 
-    for (uint i = 0; i < KERNEL_SIZE; ++i)
-    {
+    for (uint i = 0; i < KERNEL_SIZE; ++i) {
         float3 sample = getKernelSample(i);
 
-        float2 rotated = float2(
-            sample.x * c - sample.y * s,
-            sample.x * s + sample.y * c
-        );
+        float2 rotated = float2(sample.x * c - sample.y * s, sample.x * s + sample.y * c);
 
         sample.x = rotated.x;
         sample.y = rotated.y;
 
         // Tangent space -> world space.
-        float3 sampleOffset =
-            tangent * sample.x +
-            bitangent * sample.y +
-            normal * sample.z;
+        float3 sampleOffset = tangent * sample.x + bitangent * sample.y + normal * sample.z;
 
-        float3 sampleWorldPos =
-            fragPos + sampleOffset * radius;
-            
+        float3 sampleWorldPos = fragPos + sampleOffset * radius;
 
         // World space -> view space.
-        float3 sampleViewPos = mul(
-            Camera.view,
-            float4(sampleWorldPos, 1.0)
-        ).xyz;
+        float3 sampleViewPos = mul(Camera.view, float4(sampleWorldPos, 1.0)).xyz;
 
         // View space -> clip space.
-        float4 sampleClip = mul(
-            Camera.proj,
-            float4(sampleViewPos, 1.0)
-        );
-        
+        float4 sampleClip = mul(Camera.proj, float4(sampleViewPos, 1.0));
 
         if (sampleClip.w <= 0.0)
             continue;
@@ -215,45 +173,26 @@ FragOut fragmentMain(VertOut input)
 
         // Actual scene depth at projected sample location.
         float4 sp = sampleMaterial(POSITIONS_TEXTURE_INDEX, sampleUV);
-        if (sp.w < 0.5) continue; // no geometry (assumes the attachment is cleared to 0)
-        float3 sampledViewPos = mul(
-            Camera.view,
-            float4(sp.xyz, 1.0)
-        ).xyz;
+        if (sp.w < 0.5)
+            continue; // no geometry (assumes the attachment is cleared to 0)
+        float3 sampledViewPos = mul(Camera.view, float4(sp.xyz, 1.0)).xyz;
 
         float sampledDepth = -sampledViewPos.z;
 
         // Expected sample depth.
         float expectedDepth = -sampleViewPos.z;
-        float fragmentDepth = -mul(
-            Camera.view,
-            float4(fragPos, 1.0)
-        ).z;
+        float fragmentDepth = -mul(Camera.view, float4(fragPos, 1.0)).z;
 
-        float rangeCheck = smoothstep(
-            0.0,
-            1.0,
-            radius / max(abs(fragmentDepth - sampledDepth), 0.0001)
-        );
-        float occluded = 1.0 - smoothstep(
-            expectedDepth - bias,
-            expectedDepth + bias,
-            sampledDepth
-        );
+        float rangeCheck =
+            smoothstep(0.0, 1.0, radius / max(abs(fragmentDepth - sampledDepth), 0.0001));
+        float occluded = 1.0 - smoothstep(expectedDepth - bias, expectedDepth + bias, sampledDepth);
         occlusion += occluded * rangeCheck;
         validSamples += 1.0;
     }
 
     occlusion = 1.0 - occlusion / validSamples;
 
-    output.color = float4(
-        occlusion,
-        occlusion,
-        occlusion,
-        1.0
-    );
+    output.color = float4(occlusion, occlusion, occlusion, 1.0);
 
     return output;
 }
-
-

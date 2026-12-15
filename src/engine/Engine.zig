@@ -13,147 +13,156 @@ const checkSdl = core.bindings.sdl_usage.checkSdl;
 const VkError = vku.VkError;
 const log = std.log.scoped(.Engine);
 
-const MAX_FRAMES_IN_FLIGHT: usize = 2;
+pub const MAX_FRAMES_IN_FLIGHT: usize = 2;
 const INITIAL_WINDOW_EXTENT = vk.Extent2D{ .width = 1600, .height = 900 };
 
 const Engine = @This();
 
-pub fn EngineType(
+pub fn Ecs(
     Systems: type,
-    World: type,
+    EntityStore: type,
 ) type {
-    std.debug.assert(World.IS_ENTITY_STORE);
+    std.debug.assert(EntityStore.IS_ENTITY_STORE);
     std.debug.assert(Systems.IS_SYSTEM_MANAGER);
 
     return struct {
         systems: Systems,
-        world: World,
+        entities: EntityStore,
 
         /// Expects caller to manage memory of systems and world
         const _ = @This();
         pub fn run(
             self: *@This(),
-            core_engine: *Engine,
+            engine: *Engine,
         ) void {
             var event: c.sdl.Event = undefined;
-            var last_time = std.Io.Timestamp.now(core_engine.io, .real).toNanoseconds();
-            _ = sdl.SetWindowRelativeMouseMode(core_engine.window, false);
+            var last_time = std.Io.Timestamp.now(engine.io, .real).toNanoseconds();
+            _ = sdl.SetWindowRelativeMouseMode(engine.window, false);
 
-            core_engine.renderer.instancesFromWorld(World, core_engine.allocs.std, &self.world) catch
+            engine.renderer.instancesFromWorld(EntityStore, engine.allocs.std, &self.entities) catch
                 @panic("OOM");
 
-            while (!core_engine.input.quit) {
-                core_engine.input = .{};
+            while (!engine.input.quit) {
+                // BAD
+                // i dont love i have to drill down to the mouse delta like
+                // this in order for it to work
+                engine.input.mouse.delta = .ZERO;
+                engine.input.mouse.scroll = 0.0;
                 while (c.sdl.PollEvent(&event)) {
                     _ = c.imgui.impl_sdl3.ProcessEvent(&event);
-                    core_engine.input.update(event);
+                    engine.input.update(event);
                 }
 
-                const now = std.Io.Timestamp.now(core_engine.io, .real).toNanoseconds();
+                const now = std.Io.Timestamp.now(engine.io, .real).toNanoseconds();
                 const dt: f32 = @as(f32, @floatFromInt(now - last_time)) / @as(f32, @floatFromInt(std.time.ns_per_s));
                 last_time = now;
 
-                self.systems.update(&self.world, .fromEngine(core_engine, dt));
+                self.systems.update(&self.entities, .fromEngine(engine, dt));
+                engine.physics.update(EntityStore, &self.entities);
 
-                // TODO
-                // the function that take World, world assume World is an ecs.EntityStore
-                core_engine.physics.update(World, &self.world);
-
-                core_engine.renderer.instancesFromWorld(World, core_engine.allocs.std, &self.world) catch
+                engine.renderer.instancesFromWorld(EntityStore, engine.allocs.std, &self.entities) catch
                     @panic("OOM");
-                core_engine.renderer.syncResources(&core_engine.allocated_resources);
+                engine.renderer.syncResources(&engine.allocated_resources);
 
-                self.systems.syncResources(core_engine.allocated_resources);
-                self.systems.syncWorld(core_engine.allocs.std, &self.world) catch
+                self.systems.syncResources(
+                    engine.allocated_resources,
+                    engine.frames.current_idx,
+                );
+                self.systems.syncWorld(engine.allocs.std, &self.entities) catch
                     @panic("OOM");
 
-                self.drawImgui(core_engine);
-                self.drawFrame(core_engine);
+                self.drawImgui(engine);
+                self.drawFrame(engine);
             }
 
-            _ = vk.DeviceWaitIdle(core_engine.logical_device.handle);
+            _ = vk.DeviceWaitIdle(engine.logical_device.handle);
         }
 
         pub fn registerSets(
             self: *@This(),
-            core_engine: *Engine,
+            engine: *Engine,
         ) void {
-            core_engine.renderer.registerSetsAndBuffers(
-                core_engine.allocs.std,
-                core_engine.logical_device.handle,
-                &core_engine.resources,
-                core_engine.alloc_cbs,
+            engine.renderer.registerSetsAndBuffers(
+                engine.allocs.std,
+                engine.logical_device.handle,
+                &engine.resources,
+                engine.alloc_cbs,
             ) catch @panic("OOM");
-            core_engine.resources.createSamplersAndDescriptorSetLayouts(core_engine.logical_device.handle, core_engine.alloc_cbs);
+            engine.resources.createSamplersAndDescriptorSetLayouts(engine.logical_device.handle, engine.alloc_cbs);
 
             self.systems.registerSets(
-                core_engine.allocs.std,
-                core_engine.logical_device.handle,
-                &core_engine.resources,
-                core_engine.alloc_cbs,
+                engine.allocs.std,
+                engine.logical_device.handle,
+                &engine.resources,
+                engine.alloc_cbs,
             ) catch @panic("OOM");
         }
 
         pub fn updateSets(
             self: *@This(),
-            core_engine: *Engine,
+            engine: *Engine,
         ) void {
-            core_engine.allocated_resources.meshes3D.updateDescriptorSet(
-                core_engine.logical_device.handle,
+            engine.allocated_resources.meshes3D.updateDescriptorSet(
+                engine.logical_device.handle,
             ) catch @panic("OOM");
 
-            core_engine.allocated_resources.materials.updateStaticTextureSet(
-                core_engine.resources.materials,
-                core_engine.allocs.std,
-                core_engine.logical_device.handle,
+            engine.allocated_resources.materials.updateStaticTextureSet(
+                engine.resources.materials,
+                engine.allocs.std,
+                engine.logical_device.handle,
                 core.resources.Materials.DEFAULT_BINDINGS,
             ) catch @panic("OOM");
 
-            core_engine.renderer.updateSets(core_engine.logical_device.handle, &core_engine.allocated_resources);
+            engine.renderer.updateSets(engine.logical_device.handle, &engine.allocated_resources);
 
             // BAD?
             self.systems.plexe.Debug.?.bind(
-                core_engine.allocs.std,
-                &core_engine.resources,
-                &core_engine.allocated_resources,
+                engine.allocs.std,
+                &engine.resources,
+                &engine.allocated_resources,
             ) catch @panic("OOM");
             self.systems.plexe.Debug.?.bindAttachments(
-                core_engine.allocs.std,
-                &core_engine.renderer.swapchain,
-                &core_engine.allocated_resources,
+                engine.allocs.std,
+                &engine.renderer.swapchain,
+                &engine.allocated_resources,
             ) catch @panic("OOM");
 
-            self.systems.updateSets(core_engine.logical_device.handle, &core_engine.allocated_resources);
+            self.systems.updateSets(engine.logical_device.handle, &engine.allocated_resources);
         }
 
         pub fn initPipelines(
             self: *@This(),
-            core_engine: *Engine,
+            engine: *Engine,
         ) void {
             const graphics_common = core.engine.pipelines.Common{
-                .device = core_engine.logical_device.handle,
-                .render_pass = core_engine.renderer.main_render_pass,
-                .window_extent = core_engine.renderer.swapchain.extent,
+                .device = engine.logical_device.handle,
+                .render_pass = engine.renderer.main_render_pass,
+                .window_extent = engine.renderer.swapchain.extent,
             };
 
-            core_engine.renderer.initPipelines(graphics_common, &core_engine.resources, core_engine.alloc_cbs);
-            self.systems.initComputePipelines(core_engine.logical_device.handle, core_engine.resources, core_engine.alloc_cbs);
+            engine.renderer.initPipelines(graphics_common, &engine.resources, engine.alloc_cbs);
+            self.systems.initComputePipelines(
+                engine.logical_device.handle,
+                engine.resources,
+                engine.alloc_cbs,
+            );
         }
 
-        pub fn drawImgui(self: *@This(), core_engine: *Engine) void {
+        pub fn drawImgui(self: *@This(), engine: *Engine) void {
             c.imgui.impl_vulkan.NewFrame();
             c.imgui.impl_sdl3.NewFrame();
             c.imgui.NewFrame();
-            const ctx = core.engine.systems.DrawImguiContext.fromEngine(core_engine);
-            core_engine.renderer.drawImgui(World, &self.world, ctx);
-            self.systems.drawImgui(&self.world, ctx);
+            const ctx = core.engine.systems.DrawImguiContext.fromEngine(engine);
+            engine.renderer.drawImgui(EntityStore, &self.entities, ctx);
+            self.systems.drawImgui(&self.entities, ctx);
             c.imgui.Render();
         }
 
         fn recordCommandBuffer(
             self: *@This(),
-            core_engine: *Engine,
+            engine: *Engine,
             frame: frames_mod.FrameData,
+            frame_idx: u32,
             image_idx: u32,
         ) void {
             var begin_info = vk.CommandBufferBeginInfo{
@@ -164,52 +173,54 @@ pub fn EngineType(
             defer checkVk(vk.EndCommandBuffer(frame.main_command_buffer)) catch @panic("failed to record command buffer");
 
             self.systems.recordComputeCommands(
-                core_engine.allocated_resources,
-                core_engine.renderer.swapchain,
+                engine.allocated_resources,
+                engine.renderer.swapchain,
                 frame.main_command_buffer,
+                frame_idx,
                 image_idx,
             );
 
             const final_clear_value =
                 vk.ClearValue{ .color = .{ .float32 = .{ 0, 0, 0, 1 } } };
 
-            const attachment_clear_values = core.engine.Renderer.Attachments.clearValues().values;
+            var attachment_clear_values = core.engine.Renderer.Attachments.clearValues();
+            // clear color for entity buffer needs to not have an alpha
+            attachment_clear_values.set(.entity, vk.ClearValue{ .color = .{ .float32 = .{ 1, 1, 1, 1 } } });
 
             var all_clear_values: [@typeInfo(core.engine.Renderer.Attachments.Tags).@"enum".field_names.len + 1]vk.ClearValue = undefined;
             all_clear_values[0] = final_clear_value;
-            @memcpy(all_clear_values[1..], &attachment_clear_values);
+            @memcpy(all_clear_values[1..], &attachment_clear_values.values);
 
             var render_pass_info = vk.RenderPassBeginInfo{
                 .sType = vk.STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
-                .renderPass = core_engine.renderer.main_render_pass,
-                .framebuffer = core_engine.renderer.swapchain.framebuffers[image_idx],
+                .renderPass = engine.renderer.main_render_pass,
+                .framebuffer = engine.renderer.swapchain.framebuffers[image_idx],
                 .renderArea = .{
                     .offset = .{
                         .x = 0,
                         .y = 0,
                     },
                     .extent = vk.Extent2D{
-                        .height = core_engine.renderer.swapchain.extent.height,
-                        .width = core_engine.renderer.swapchain.extent.width,
+                        .height = engine.renderer.swapchain.extent.height,
+                        .width = engine.renderer.swapchain.extent.width,
                     },
                 },
                 .clearValueCount = all_clear_values.len,
                 .pClearValues = &all_clear_values,
             };
 
-            core_engine.renderer.swapchain.attachments.transitionAttachments(frame.main_command_buffer);
+            engine.renderer.swapchain.attachments.transitionAttachments(frame.main_command_buffer);
             vk.CmdBeginRenderPass(
                 frame.main_command_buffer,
                 &render_pass_info,
                 vk.SUBPASS_CONTENTS_INLINE,
             );
-            defer vk.CmdEndRenderPass(frame.main_command_buffer);
 
             const viewport = vk.Viewport{
                 .x = 0,
                 .y = 0,
-                .width = @floatFromInt(core_engine.renderer.swapchain.extent.width),
-                .height = @floatFromInt(core_engine.renderer.swapchain.extent.height),
+                .width = @floatFromInt(engine.renderer.swapchain.extent.width),
+                .height = @floatFromInt(engine.renderer.swapchain.extent.height),
                 .minDepth = 0.0,
                 .maxDepth = 1.0,
             };
@@ -217,39 +228,52 @@ pub fn EngineType(
 
             const scissor = vk.Rect2D{
                 .offset = .{ .x = 0, .y = 0 },
-                .extent = core_engine.renderer.swapchain.extent,
+                .extent = engine.renderer.swapchain.extent,
             };
             vk.CmdSetScissor(frame.main_command_buffer, 0, 1, &scissor);
 
-            core_engine.renderer.recordCommands(&core_engine.renderer.swapchain, &core_engine.resources, &core_engine.allocated_resources, frame.main_command_buffer);
+            engine.renderer.recordCommands(
+                &engine.renderer.swapchain,
+                &engine.resources,
+                &engine.allocated_resources,
+                engine.frames.current_idx,
+                &engine.input,
+                frame.main_command_buffer,
+            );
             c.imgui.impl_vulkan.RenderDrawData(c.imgui.GetDrawData(), frame.main_command_buffer);
+            vk.CmdEndRenderPass(frame.main_command_buffer);
         }
 
-        fn drawFrame(self: *@This(), core_engine: *Engine) void {
-            var frame = core_engine.frames.currentFrame();
+        fn drawFrame(self: *@This(), engine: *Engine) void {
+            var frame = engine.frames.currentFrame();
 
             const present_semaphore = frame.render_semaphore;
 
-            checkVk(vk.WaitForFences(core_engine.logical_device.handle, 1, &frame.render_fence, vk.TRUE, std.math.maxInt(u64))) catch @panic("failed to wait for current fence");
+            checkVk(vk.WaitForFences(engine.logical_device.handle, 1, &frame.render_fence, vk.TRUE, std.math.maxInt(u64))) catch @panic("failed to wait for current fence");
 
             // this feels like it should be in renderer
             var image_idx: u32 = undefined;
-            checkVk(vk.AcquireNextImageKHR(core_engine.logical_device.handle, core_engine.renderer.swapchain.handle, std.math.maxInt(u64), present_semaphore, null, &image_idx)) catch |e|
+            checkVk(vk.AcquireNextImageKHR(engine.logical_device.handle, engine.renderer.swapchain.handle, std.math.maxInt(u64), present_semaphore, null, &image_idx)) catch |e|
                 switch (e) {
                     VkError.ErrorOutOfDateKHR => {
-                        core_engine.renderer.framebuffer_resized = true;
+                        engine.renderer.framebuffer_resized = true;
                     },
                     VkError.SuboptimalKHR => {},
                     else => @panic("failed to acquire next image"),
                 };
 
             const submit_semaphore =
-                core_engine.renderer.swapchain.render_semaphores[image_idx];
+                engine.renderer.swapchain.render_semaphores[image_idx];
 
-            checkVk(vk.ResetFences(core_engine.logical_device.handle, 1, &frame.render_fence)) catch @panic("failed to reset fences");
+            checkVk(vk.ResetFences(engine.logical_device.handle, 1, &frame.render_fence)) catch @panic("failed to reset fences");
             checkVk(vk.ResetCommandBuffer(frame.main_command_buffer, 0)) catch @panic("failed to reset command buffers");
 
-            self.recordCommandBuffer(core_engine, frame, image_idx);
+            self.recordCommandBuffer(
+                engine,
+                frame,
+                engine.frames.current_idx,
+                image_idx,
+            );
 
             const wait_semaphores = &[_]vk.Semaphore{present_semaphore};
             const wait_stages = &[_]vk.PipelineStageFlags{vk.PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
@@ -266,42 +290,42 @@ pub fn EngineType(
                 .pCommandBuffers = &frame.main_command_buffer,
             };
 
-            checkVk(vk.QueueSubmit(core_engine.logical_device.graphics_queue, 1, &submit_info, frame.render_fence)) catch @panic("failed to submit draw command buffer");
+            checkVk(vk.QueueSubmit(engine.logical_device.graphics_queue, 1, &submit_info, frame.render_fence)) catch @panic("failed to submit draw command buffer");
 
             const present_info = vk.PresentInfoKHR{
                 .sType = vk.STRUCTURE_TYPE_PRESENT_INFO_KHR,
                 .waitSemaphoreCount = 1,
                 .pWaitSemaphores = signal_semaphores,
                 .swapchainCount = 1,
-                .pSwapchains = &[_]vk.SwapchainKHR{core_engine.renderer.swapchain.handle},
+                .pSwapchains = &[_]vk.SwapchainKHR{engine.renderer.swapchain.handle},
                 .pImageIndices = &image_idx,
             };
 
-            checkVk(vk.QueuePresentKHR(core_engine.logical_device.present_queue, &present_info)) catch |e| {
+            checkVk(vk.QueuePresentKHR(engine.logical_device.present_queue, &present_info)) catch |e| {
                 if (e == VkError.ErrorOutOfDateKHR or
                     e == VkError.SuboptimalKHR or
-                    core_engine.renderer.framebuffer_resized)
+                    engine.renderer.framebuffer_resized)
                 {
-                    core_engine.renderer.recreateSwapchain(core_engine.allocs, .{
-                        .physical_device = core_engine.physical_device,
-                        .logical_device = core_engine.logical_device.handle,
-                        .surface = core_engine.surface,
+                    engine.renderer.recreateSwapchain(engine.allocs, .{
+                        .physical_device = engine.physical_device,
+                        .logical_device = engine.logical_device.handle,
+                        .surface = engine.surface,
                         .vsync = true,
-                        .window = core_engine.window,
-                        .alloc_cb = core_engine.alloc_cbs,
-                    }, &core_engine.allocated_resources, core_engine.alloc_cbs);
+                        .window = engine.window,
+                        .alloc_cb = engine.alloc_cbs,
+                    }, &engine.allocated_resources, engine.alloc_cbs);
 
                     self.systems.plexe.Debug.?.bindAttachments(
-                        core_engine.allocs.std,
-                        &core_engine.renderer.swapchain,
-                        &core_engine.allocated_resources,
+                        engine.allocs.std,
+                        &engine.renderer.swapchain,
+                        &engine.allocated_resources,
                     ) catch @panic("OOM");
                 } else {
                     @panic("failed to present swapchain image");
                 }
             };
 
-            core_engine.frames.incrementFrame();
+            engine.frames.incrementFrame();
         }
     };
 }
@@ -334,7 +358,7 @@ pub fn init(
     resources_ci: core.resources.Manager.CreateInfo,
     /// TODO
     /// figure out a better pattern for configuring this
-    camera_set_name: []const u8,
+    camera_set_names: [MAX_FRAMES_IN_FLIGHT][]const u8,
     alloc_cbs: ?*vk.AllocationCallbacks,
 ) Engine {
     var self = @This(){
@@ -357,12 +381,12 @@ pub fn init(
     self.renderer = core.engine.Renderer.init(self.allocs, .{
         .meshes2D = true,
         .geometry = .{
-            .camera_set_name = camera_set_name,
+            .camera_set_names = camera_set_names,
         },
         .physics_debug = if (self.physics.debug_ctx) |dbg|
             .{
                 .ptr = dbg,
-                .camera_set_name = camera_set_name,
+                .camera_set_names = camera_set_names,
             }
         else
             null,
@@ -482,6 +506,7 @@ fn initVulkan(self: *Engine) void {
         .physical_device = self.physical_device,
         .features = vk.PhysicalDeviceFeatures{
             .samplerAnisotropy = vk.TRUE,
+            .fragmentStoresAndAtomics = vk.TRUE,
             // to allow for the line graphics pipeline
             .fillModeNonSolid = vk.TRUE,
         },

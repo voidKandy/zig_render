@@ -6,7 +6,6 @@ const box3d_usage = core.bindings.box3d_usage;
 
 world: box3d.WorldId,
 debug_ctx: ?*DebugContext,
-// meshes: std.StringHashMapUnmanaged(*box3d.MeshData) = .empty,
 colliders: std.StringHashMapUnmanaged(*box3d.HullData) = .empty,
 
 pub fn init(debug_ci: ?DebugContext.CreateInfo) std.mem.Allocator.Error!@This() {

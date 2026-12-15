@@ -116,7 +116,8 @@ pub fn recordComputeCommands(
     allocated_resources: engine.resources.Manager.AllocatedData,
     swapchain: engine.engine.Renderer.Swapchain,
     cmd: vk.CommandBuffer,
-    framebuffer_index: u32,
+    _: u32,
+    swapchain_image_idx: u32,
 ) void {
     self.pipeline.bind(cmd);
     const draw_image = allocated_resources.materials.textures.get(BACKGROUND_IMAGE_NAME).?;
@@ -180,7 +181,7 @@ pub fn recordComputeCommands(
 
     engine.bindings.vulkan_usage.transitionImageLayout(
         cmd,
-        swapchain.images[framebuffer_index],
+        swapchain.images[swapchain_image_idx],
         vk.IMAGE_LAYOUT_UNDEFINED,
         vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
         vk.ACCESS_TRANSFER_READ_BIT,
@@ -193,14 +194,14 @@ pub fn recordComputeCommands(
     engine.bindings.vulkan_usage.copyImageToImage(
         cmd,
         draw_image.image,
-        swapchain.images[framebuffer_index],
+        swapchain.images[swapchain_image_idx],
         self.swapchain_extent,
         swapchain.extent,
     );
 
     engine.bindings.vulkan_usage.transitionImageLayout(
         cmd,
-        swapchain.images[framebuffer_index],
+        swapchain.images[swapchain_image_idx],
         vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
         vk.IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         vk.ACCESS_MEMORY_WRITE_BIT,

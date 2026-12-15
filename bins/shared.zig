@@ -14,6 +14,6 @@ pub const SystemManager = engine.engine.systems.SystemManager(GameWorld, &[_]typ
     systems.Debug,
 });
 
-pub const GameWorld = engine.engine.world.GameWorldType(.{ .max_entities = 64, .Components = struct {
+pub const GameWorld = engine.engine.world.GameWorld(.{ .max_entities = 64, .Components = struct {
     camera: systems.Camera.Controller,
 } });

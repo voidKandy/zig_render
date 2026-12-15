@@ -8,7 +8,6 @@ pub fn build(b: *std.Build) !void {
     const io = threaded.io();
 
     const env_map = std.process.Environ.Map.init(b.allocator);
-    // const env_map = try std.process.getEnvMap(b.allocator);
     const translate_c = b.addTranslateC(.{
         .root_source_file = b.path("src/clibs/c.h"),
         .target = target,
@@ -21,10 +20,6 @@ pub fn build(b: *std.Build) !void {
     translate_c.addIncludePath(b.path("libs/imgui"));
     translate_c.addIncludePath(b.path("libs/box3d/include/box3d"));
     translate_c.addIncludePath(b.path("libs/predicates/include"));
-    // translate_c.linkSystemLibrary("vk_mem_alloc", .{});
-    // translate_c.linkSystemLibrary("stb_image", .{});
-    // translate_c.linkSystemLibrary("cimgui", .{});
-
     const c_module = translate_c.createModule();
 
     const core_lib = b.addModule("core", .{
@@ -367,6 +362,7 @@ fn addAllSlangShaders(b: *std.Build, io: std.Io, lib: *std.Build.Module) void {
 
         switch (entry.kind) {
             .file => {
+                std.debug.print("Found Slang shader: {s}\n", .{entry.name});
                 if (!std.mem.eql(u8, std.fs.path.extension(entry.name), ".slang")) continue;
                 const stem = entry.name[0 .. entry.name.len - ".slang".len];
                 const path = b.allocator.print(SHADERS_PATH ++ "/{s}", .{entry.name}) catch @panic("OOM");

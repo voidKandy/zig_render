@@ -73,6 +73,25 @@ pub const Attachments = attachments.CreateManager(&[_]attachments.ManagerInfo{
             },
         },
     },
+
+    .{
+        // used for picking
+        "entity",
+        .{
+            .usage = vk.IMAGE_USAGE_COLOR_ATTACHMENT_BIT | vk.IMAGE_USAGE_SAMPLED_BIT | vk.IMAGE_USAGE_TRANSFER_SRC_BIT,
+            .description = .{
+                .format = vk.FORMAT_R8G8B8A8_UNORM,
+                .samples = vk.SAMPLE_COUNT_1_BIT,
+                .loadOp = vk.ATTACHMENT_LOAD_OP_CLEAR,
+                .storeOp = vk.ATTACHMENT_STORE_OP_DONT_CARE,
+                .stencilLoadOp = vk.ATTACHMENT_LOAD_OP_DONT_CARE,
+                .stencilStoreOp = vk.ATTACHMENT_STORE_OP_DONT_CARE,
+                .initialLayout = vk.IMAGE_LAYOUT_UNDEFINED,
+                .finalLayout = vk.IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            },
+        },
+    },
+
     .{
         "ssao",
         .{
@@ -109,10 +128,10 @@ pub const MAIN_RENDER_PASS_IMAGE_FORMAT = vk.FORMAT_R16G16B16A16_SFLOAT;
 pub const CreateInfo = struct {
     physics_debug: ?struct {
         ptr: *const core.engine.Physics.DebugContext,
-        camera_set_name: []const u8,
+        camera_set_names: [core.engine.Engine.MAX_FRAMES_IN_FLIGHT][]const u8,
     },
     geometry: ?struct {
-        camera_set_name: []const u8,
+        camera_set_names: [core.engine.Engine.MAX_FRAMES_IN_FLIGHT][]const u8,
     },
     meshes2D: bool,
     swapchain: Swapchain.CreateOpts,
@@ -123,13 +142,13 @@ pub fn init(
     ci: CreateInfo,
 ) Allocator.Error!@This() {
     const geom =
-        if (ci.geometry) |geoci| Geometry{ .camera_set_name = geoci.camera_set_name } else null;
+        if (ci.geometry) |geoci| Geometry{ .camera_set_names = geoci.camera_set_names } else null;
     const meshes2D =
         if (ci.meshes2D) Meshes2D{} else null;
     const physics_debug =
         if (ci.physics_debug) |db| PhysicsDebug{
             .debug_ctx_ptr = db.ptr,
-            .camera_set_name = db.camera_set_name,
+            .camera_set_names = db.camera_set_names,
         } else null;
 
     if (meshes2D == null and geom == null)
@@ -193,9 +212,9 @@ pub fn instancesFromWorld(self: *@This(), World: type, a: Allocator, world: *Wor
     }
 }
 
-pub fn syncResources(self: @This(), alloc_resources: *const core.resources.Manager.AllocatedData) void {
+pub fn syncResources(self: *@This(), alloc_resources: *const core.resources.Manager.AllocatedData) void {
     if (self.meshes2D) |m| m.syncResources(alloc_resources);
-    if (self.geometry) |m| m.syncResources(alloc_resources);
+    if (self.geometry) |*m| m.syncResources(alloc_resources);
     if (self.physics_debug) |p| p.syncResources(alloc_resources);
 }
 
@@ -215,10 +234,12 @@ pub fn recordCommands(
     swapchain: *const Swapchain,
     resources: *const core.resources.Manager,
     allocated_resources: *const core.resources.Manager.AllocatedData,
+    frame_idx: u32,
+    input: *const core.engine.Input,
     cmd: vk.CommandBuffer,
 ) void {
-    if (self.geometry) |m| m.recordCommands(resources, allocated_resources, cmd);
-    if (self.physics_debug) |p| p.recordCommands(allocated_resources, cmd);
+    if (self.geometry) |m| m.recordCommands(resources, allocated_resources, frame_idx, input, cmd);
+    if (self.physics_debug) |p| p.recordCommands(allocated_resources, frame_idx, cmd);
     if (self.meshes2D) |m| m.recordCommands(swapchain, resources, allocated_resources, cmd);
 }
 

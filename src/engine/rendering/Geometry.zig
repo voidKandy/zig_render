@@ -11,14 +11,19 @@ const vma_usage = core.bindings.vma_usage;
 const checkVk = vku.checkVk;
 const Mesh = mesh_mod.Mesh3D;
 const Meshes3D = core.resources.Meshes3D;
+const Vec3 = core.lib.math.Vec3;
+const Vec4 = core.lib.math.Vec4;
+const Mat4 = core.lib.math.Mat4;
 
 const Instance = extern struct {
-    position: core.lib.math.Vec3,
-    mesh_idx: u32,
-    rotation: core.lib.math.Vec4,
-    scale: core.lib.math.Vec3,
-    material_idx: u32,
-    inverse_model_matrix: core.lib.math.Mat4,
+    position: Vec3, // 0
+    entity_id: u32, // 12
+    rotation: Vec4, // 16
+    scale: Vec3, // 32
+    mesh_idx: u32, // 44
+    inverse_model_matrix: Mat4, // 48
+    material_idx: u32, // 112
+    _pad: [3]u32 = @splat(0), // 116, pads the size to 128
 };
 
 const InstanceEntry = struct {
@@ -28,20 +33,19 @@ const InstanceEntry = struct {
     world_transform: *core.engine.world.WorldTransform,
 };
 
-pub const INSTANCE_INDICES_BUFFER_NAME = "instanceIndices3D";
-pub const INSTANCES_BUFFER_NAME = "self.camera_set_name";
-pub const INSTANCE_SET_NAME = "instance3D_set";
-pub const MAX_INSTANCES = 64;
+const INSTANCE_INDICES_BUFFER_NAME = "instanceIndices3D";
+const INSTANCES_BUFFER_NAME = "instance3D_buffer";
+const INSTANCE_SET_NAME = "instance3D_set";
+const PICKED_ENTITY_BUFFER_NAME = "picked_entity";
+const PICKED_ENTITY_SET_NAME = "picked_entity_set";
+const MAX_INSTANCES = 64;
 
 ranges: std.AutoHashMapUnmanaged(u32, core.lib.mesh.RangeDesc) = .empty,
 instances: std.ArrayList(InstanceEntry) = .empty,
 instance_indices: std.ArrayListUnmanaged(u32) = .empty,
-/// Key: mesh index
-/// Value: index in `instances` array
-// mesh_instances: std.AutoHashMapUnmanaged(u32, std.ArrayListUnmanaged(u32)) = .empty,
-// mesh_ranges: []core.lib.mesh.RangeDesc = undefined,
+picked_entity: ?u32 = null,
 pipelines: GraphicsPipelines = undefined,
-camera_set_name: []const u8,
+camera_set_names: [core.engine.Engine.MAX_FRAMES_IN_FLIGHT][]const u8,
 
 pub fn updateBufferSets(
     device: vk.Device,
@@ -50,6 +54,10 @@ pub fn updateBufferSets(
     allocated_resources.mapped_buffers.updateBufferSet(
         device,
         INSTANCE_SET_NAME,
+    );
+    allocated_resources.mapped_buffers.updateBufferSet(
+        device,
+        PICKED_ENTITY_SET_NAME,
     );
 }
 
@@ -64,6 +72,7 @@ pub fn updateAttachmentSets(
         swapchain,
         device,
     );
+
     allocated_resources.subpass_input_attachments.updateSet(
         GraphicsPipelines.FinalDescription.OPTIONS.input_attachments.?,
         swapchain,
@@ -118,6 +127,32 @@ pub fn registerSetsAndBuffers(
         alloc_cbs,
     );
 
+    try resources.mapped_buffers.creates.put(
+        a,
+        PICKED_ENTITY_BUFFER_NAME,
+        .{
+            .alloc_size = @sizeOf(u32),
+            .buffer_usage = vk.BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            .mem_usage = core.clibs.vma.MEMORY_USAGE_CPU_TO_GPU,
+            .flags = 0,
+        },
+    );
+
+    try resources.mapped_buffers.createAndRegisterBufferSetLayout(
+        a,
+        PICKED_ENTITY_SET_NAME,
+        &[_]core.resources.MappedBuffers.CreateBufferInfo{
+            .{
+                .name = PICKED_ENTITY_BUFFER_NAME,
+                .descriptor_type = vk.DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                .binding = 0,
+                .stage_flags = vk.SHADER_STAGE_FRAGMENT_BIT,
+            },
+        },
+        device,
+        alloc_cbs,
+    );
+
     try resources.subpass_input_attachments.createAndRegisterAttachmentImagesSetLayout(
         0,
         device,
@@ -145,7 +180,7 @@ pub fn deinit(
 }
 
 pub fn syncResources(
-    self: *const @This(),
+    self: *@This(),
     alloc_resources: *const core.resources.Manager.AllocatedData,
 ) void {
     const instance_buffer = alloc_resources.mapped_buffers.buffers.get(INSTANCES_BUFFER_NAME).?;
@@ -155,6 +190,7 @@ pub fn syncResources(
 
     for (self.instances.items, 0..) |entry, i| {
         aligned[i] = Instance{
+            .entity_id = entry.entity_id,
             .mesh_idx = entry.mesh_idx.*,
             .material_idx = entry.material_idx.*,
             .position = entry.world_transform.position,
@@ -170,6 +206,11 @@ pub fn syncResources(
         indices[0..self.instance_indices.items.len],
         self.instance_indices.items,
     );
+
+    const picked_entity_buffer = alloc_resources.mapped_buffers.buffers.get(PICKED_ENTITY_BUFFER_NAME).?;
+    const picked: *u32 = @ptrCast(@alignCast(picked_entity_buffer.mapped));
+    self.picked_entity = picked.*;
+    if (self.picked_entity == 0xFFFFFFFF) self.picked_entity = null;
 }
 
 pub fn initPipeline(
@@ -193,6 +234,7 @@ pub fn initPipeline(
         .input_attachments = resources.subpass_input_attachments.set_layouts.get(
             GraphicsPipelines.FinalDescription.OPTIONS.input_attachments.?,
         ).?,
+        .picked_entity = resources.mapped_buffers.buffer_set_layouts.get(PICKED_ENTITY_SET_NAME).?.layout,
     });
 
     const gbuf_shader = core.engine.shaders.createShaderModule(
@@ -207,7 +249,10 @@ pub fn initPipeline(
     );
 
     const gbuffer_layouts = GraphicsPipelines.GBufferDescription.Layouts.init(.{
-        .camera = resources.mapped_buffers.buffer_set_layouts.get(self.camera_set_name).?.layout,
+        .camera = resources.mapped_buffers.buffer_set_layouts.get(
+            // cameras have the same layout
+            self.camera_set_names[0],
+        ).?.layout,
         .samplers = resources.materials.samplers_descriptor_set_layout,
         .textures = resources.materials.all_textures_descriptor_set_layout,
         .meshes = resources.meshes3D.descriptor_set_layout,
@@ -226,7 +271,9 @@ pub fn initPipeline(
     );
 
     const ssao_layouts = GraphicsPipelines.SSAODescription.Layouts.init(.{
-        .camera = resources.mapped_buffers.buffer_set_layouts.get(self.camera_set_name).?.layout,
+        .camera = resources.mapped_buffers.buffer_set_layouts.get(
+            self.camera_set_names[0],
+        ).?.layout,
         .samplers = resources.materials.samplers_descriptor_set_layout,
         .textures = resources.subpass_input_attachments.swapchain_attachment_images_set_layout,
     });
@@ -256,10 +303,14 @@ pub fn recordCommands(
     self: @This(),
     resources: *const core.resources.Manager,
     allocated_resources: *const core.resources.Manager.AllocatedData,
+    frame_idx: u32,
+    input: *const core.engine.Input,
     cmd: vk.CommandBuffer,
 ) void {
     const gbuffer_sets = GraphicsPipelines.GBufferDescription.Sets.init(.{
-        .camera = allocated_resources.mapped_buffers.buffer_sets.get(self.camera_set_name).?.set,
+        .camera = allocated_resources.mapped_buffers.buffer_sets.get(
+            self.camera_set_names[@intCast(frame_idx)],
+        ).?.set,
         .samplers = allocated_resources.materials.sampler_set,
         .meshes = allocated_resources.meshes3D.descriptor_set,
         .instances = allocated_resources.mapped_buffers.buffer_sets.get(INSTANCE_SET_NAME).?.set,
@@ -269,16 +320,19 @@ pub fn recordCommands(
         \\ instance_set={*}
     , .{gbuffer_sets.get(.instances).?});
 
+    const ssao_sets = GraphicsPipelines.SSAODescription.Sets.init(.{
+        .camera = allocated_resources.mapped_buffers.buffer_sets.get(
+            self.camera_set_names[frame_idx],
+        ).?.set,
+        .textures = allocated_resources.subpass_input_attachments.swapchain_attachment_images_set,
+        .samplers = allocated_resources.materials.sampler_set,
+    });
+
     const final_sets = GraphicsPipelines.FinalDescription.Sets.init(.{
+        .picked_entity = allocated_resources.mapped_buffers.buffer_sets.get(PICKED_ENTITY_SET_NAME).?.set,
         .input_attachments = allocated_resources.subpass_input_attachments.sets.get(
             GraphicsPipelines.FinalDescription.OPTIONS.input_attachments.?,
         ).?,
-    });
-
-    const ssao_sets = GraphicsPipelines.SSAODescription.Sets.init(.{
-        .camera = allocated_resources.mapped_buffers.buffer_sets.get(self.camera_set_name).?.set,
-        .textures = allocated_resources.subpass_input_attachments.swapchain_attachment_images_set,
-        .samplers = allocated_resources.materials.sampler_set,
     });
 
     self.pipelines.bindGbuffer(cmd);
@@ -363,8 +417,11 @@ pub fn recordCommands(
         self.pipelines.final_layout,
         vk.SHADER_STAGE_FRAGMENT_BIT,
         0,
-        @sizeOf(GraphicsPipelines.DitherParams),
-        &self.pipelines.dither_params,
+        @sizeOf(GraphicsPipelines.FinalPushConstants),
+        &GraphicsPipelines.FinalPushConstants{
+            .dither_params = self.pipelines.dither_params,
+            .pointer_coords = input.mouse.coords,
+        },
     );
     vk.CmdDraw(cmd, 3, 1, 0, 0);
 }
@@ -435,9 +492,9 @@ pub fn instancesFromWorld(self: *@This(), World: type, a: std.mem.Allocator, wor
 
 pub fn drawImgui(self: *@This(), ctx: core.engine.systems.DrawImguiContext) void {
     var open = true;
-    const shown = imgui.Begin("Mesh3D Rendering", &open, core.clibs.imgui.WINDOW_ALWAYS_AUTO_RESIZE);
-    if (!shown) return;
+    const shown = imgui.Begin("Geometry Rendering", &open, core.clibs.imgui.WINDOW_ALWAYS_AUTO_RESIZE);
     defer imgui.End();
+    if (!shown) return;
 
     var iter = self.ranges.iterator();
     while (iter.next()) |entry| {
@@ -487,6 +544,11 @@ pub fn drawImgui(self: *@This(), ctx: core.engine.systems.DrawImguiContext) void
         }
     }
 
+    if (self.picked_entity) |en|
+        imgui.Text("Hovered Entity: %u", en)
+    else
+        imgui.Text("No entity");
+
     imgui.Separator();
 }
 
@@ -497,7 +559,7 @@ pub const GraphicsPipelines = struct {
 
     pub const GBufferDescription = core.engine.pipelines.Description(.{
         .DescriptorSets = enum { camera, meshes, instances, samplers, textures },
-        .color_attachments = .initMany(&.{ .position, .normal, .albedo }),
+        .color_attachments = .initMany(&.{ .position, .normal, .albedo, .entity }),
         .depth_attachment = .depth,
         .subpass_idx = 0,
         .push_constants = .{
@@ -518,6 +580,10 @@ pub const GraphicsPipelines = struct {
         grayscale_only: u32,
         _: u32 = 0,
     };
+    const FinalPushConstants = extern struct {
+        dither_params: DitherParams,
+        pointer_coords: core.lib.math.Vec2,
+    };
 
     pub const FinalPipelineOptions = enum {
         solid,
@@ -525,14 +591,14 @@ pub const GraphicsPipelines = struct {
     };
 
     pub const FinalDescription = core.engine.pipelines.Description(.{
-        .DescriptorSets = enum { input_attachments },
-        .input_attachments = .initMany(&.{ .depth, .position, .normal, .albedo, .ssao }),
+        .DescriptorSets = enum { input_attachments, picked_entity },
+        .input_attachments = .initMany(&.{ .depth, .position, .normal, .albedo, .entity, .ssao }),
         // we do not pass a color attachment here because it is the final attachment
         // so manager will pass it later
         .color_attachments = null,
         .subpass_idx = 2,
         .push_constants = .{
-            DitherParams, vk.SHADER_STAGE_FRAGMENT_BIT,
+            FinalPushConstants, vk.SHADER_STAGE_FRAGMENT_BIT,
         },
     });
 

@@ -106,6 +106,7 @@ pub fn SystemManager(
         pub const IS_SYSTEM_MANAGER: bool = true;
         pub const SystemPlexe = SystemType.plexe;
         pub const SystemTag = SystemType.tag;
+        pub const ALL_TAGS = std.enums.values(SystemTag);
 
         inline fn defaultPlexe() SystemPlexe {
             var self: SystemPlexe = undefined;
@@ -202,8 +203,7 @@ pub fn SystemManager(
             device: vk.Device,
             allocated_resources: *core.resources.Manager.AllocatedData,
         ) void {
-            inline for (0..@typeInfo(SystemTag).@"enum".field_names.len) |i| {
-                const tag: SystemTag = @fromBackingInt(@intCast(i));
+            inline for (ALL_TAGS) |tag| {
                 if (@hasDecl(SYSTEM_TYPES.get(tag), @src().fn_name)) {
                     if (@field(self.plexe, @tagName(tag)) != null)
                         SYSTEM_TYPES.get(tag).updateSets(device, allocated_resources);
@@ -218,8 +218,7 @@ pub fn SystemManager(
             resources: *core.resources.Manager,
             alloc_cbs: ?*vk.AllocationCallbacks,
         ) std.mem.Allocator.Error!void {
-            inline for (0..@typeInfo(SystemTag).@"enum".field_names.len) |i| {
-                const tag: SystemTag = @fromBackingInt(@intCast(i));
+            inline for (ALL_TAGS) |tag| {
                 if (@hasDecl(SYSTEM_TYPES.get(tag), @src().fn_name))
                     if (@field(self.plexe, @tagName(tag)) != null)
                         try SYSTEM_TYPES.get(tag).registerSets(a, device, resources, alloc_cbs);
@@ -232,24 +231,21 @@ pub fn SystemManager(
             device: vk.Device,
             alloc_cbs: ?*vk.AllocationCallbacks,
         ) void {
-            inline for (0..@typeInfo(SystemTag).@"enum".field_names.len) |i| {
-                const tag: SystemTag = @fromBackingInt(@intCast(i));
+            inline for (ALL_TAGS) |tag| {
                 if (@hasDecl(SYSTEM_TYPES.get(tag), @src().fn_name))
                     if (@field(self.plexe, @tagName(tag))) |*f| f.deinit(allocs, device, alloc_cbs);
             }
         }
 
         pub fn update(self: *@This(), world: *World, ctx: UpdateContext) void {
-            inline for (0..@typeInfo(SystemTag).@"enum".field_names.len) |i| {
-                const tag: SystemTag = @fromBackingInt(@intCast(i));
+            inline for (ALL_TAGS) |tag| {
                 if (@hasDecl(SYSTEM_TYPES.get(tag), @src().fn_name))
                     if (@field(self.plexe, @tagName(tag))) |*f| f.update(world, ctx);
             }
         }
 
         pub fn drawImgui(self: *@This(), world: *World, ctx: DrawImguiContext) void {
-            inline for (0..@typeInfo(SystemTag).@"enum".field_names.len) |i| {
-                const tag: SystemTag = @fromBackingInt(@intCast(i));
+            inline for (ALL_TAGS) |tag| {
                 if (@hasDecl(SYSTEM_TYPES.get(tag), @src().fn_name))
                     if (@field(self.plexe, @tagName(tag))) |*f| f.drawImgui(world, ctx);
             }
@@ -258,11 +254,11 @@ pub fn SystemManager(
         pub fn syncResources(
             self: *@This(),
             allocated_resources: core.resources.Manager.AllocatedData,
+            frame_idx: usize,
         ) void {
-            inline for (0..@typeInfo(SystemTag).@"enum".field_names.len) |i| {
-                const tag: SystemTag = @fromBackingInt(@intCast(i));
+            inline for (ALL_TAGS) |tag| {
                 if (@hasDecl(SYSTEM_TYPES.get(tag), @src().fn_name))
-                    if (@field(self.plexe, @tagName(tag))) |*f| f.syncResources(allocated_resources);
+                    if (@field(self.plexe, @tagName(tag))) |*f| f.syncResources(allocated_resources, frame_idx);
             }
         }
 
@@ -278,8 +274,7 @@ pub fn SystemManager(
             a: std.mem.Allocator,
             world: *World,
         ) std.mem.Allocator.Error!void {
-            inline for (0..@typeInfo(SystemTag).@"enum".field_names.len) |i| {
-                const tag: SystemTag = @fromBackingInt(@intCast(i));
+            inline for (ALL_TAGS) |tag| {
                 if (@hasDecl(SYSTEM_TYPES.get(tag), @src().fn_name))
                     if (@field(self.plexe, @tagName(tag))) |*f| try f.syncWorld(a, world);
             }
@@ -291,8 +286,7 @@ pub fn SystemManager(
             resources: core.resources.Manager,
             alloc_cbs: ?*vk.AllocationCallbacks,
         ) void {
-            inline for (0..@typeInfo(SystemTag).@"enum".field_names.len) |i| {
-                const tag: SystemTag = @fromBackingInt(@intCast(i));
+            inline for (ALL_TAGS) |tag| {
                 if (@hasDecl(SYSTEM_TYPES.get(tag), @src().fn_name))
                     if (@field(self.plexe, @tagName(tag))) |*f| f.initComputePipelines(device, resources, alloc_cbs);
             }
@@ -303,16 +297,17 @@ pub fn SystemManager(
             allocated_resources: core.resources.Manager.AllocatedData,
             swapchain: core.engine.Renderer.Swapchain,
             cmd: vk.CommandBuffer,
-            framebuffer_idx: u32,
+            frame_idx: u32,
+            swapchain_image_idx: u32,
         ) void {
-            inline for (0..@typeInfo(SystemTag).@"enum".field_names.len) |i| {
-                const tag: SystemTag = @fromBackingInt(@intCast(i));
+            inline for (ALL_TAGS) |tag| {
                 if (@hasDecl(SYSTEM_TYPES.get(tag), @src().fn_name))
                     if (@field(self.plexe, @tagName(tag))) |*f| f.recordComputeCommands(
                         allocated_resources,
                         swapchain,
                         cmd,
-                        framebuffer_idx,
+                        frame_idx,
+                        swapchain_image_idx,
                     );
             }
         }

@@ -18,6 +18,8 @@ pub const Event = enum {
     WindowResized,
     MouseWheel,
     MouseMotion,
+    MouseButtonUp,
+    MouseButtonDown,
 
     pub fn from(event: sdl.Event) error{NotRegistered}!Event {
         return switch (event.type) {
@@ -29,6 +31,8 @@ pub const Event = enum {
             sdl.EVENT_WINDOW_RESIZED => Event.WindowResized,
             sdl.EVENT_MOUSE_WHEEL => Event.MouseWheel,
             sdl.EVENT_MOUSE_MOTION => Event.MouseMotion,
+            sdl.EVENT_MOUSE_BUTTON_UP => Event.MouseButtonUp,
+            sdl.EVENT_MOUSE_BUTTON_DOWN => Event.MouseButtonDown,
             else => return error.NotRegistered,
         };
     }

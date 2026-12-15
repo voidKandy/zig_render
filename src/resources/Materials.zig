@@ -207,12 +207,6 @@ creates: std.ArrayList(TextureCreate) = .empty,
 /// use `appendMtlLibrary` to ensure lookup tables are populated
 /// only held onto as to not invalidate any texture creates that are data from any library
 libraries: std.StringHashMapUnmanaged(MaterialLibrary) = .empty,
-/// these are textures that are written to via compute shaders
-/// or other means
-/// specifically for non-static data
-/// **DO NOT** manually mutate
-/// use `appendWritableTexture` to ensure lookup tables are populated
-// textures: std.StringHashMapUnmanaged(WritableTextureCreate) = .empty,
 /// this is passed to AllocatedData for deinitialization
 sampler: vk.Sampler = undefined,
 
