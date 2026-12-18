@@ -24,7 +24,7 @@ SubpassInput<float4> gEntity;
 SubpassInput<float4> gSSAO;
 
 [[vk::binding(0, 1)]]
-RWStructuredBuffer<uint> PickedEntity;
+RWStructuredBuffer<EntityPicker> Picker;
 
 [[vk::push_constant]]
 ConstantBuffer<PushConstants> Pc;
@@ -32,6 +32,13 @@ ConstantBuffer<PushConstants> Pc;
 // clang-format on
 struct FragOut {
     float4 color : SV_Target0;
+};
+
+struct EntityPicker {
+    float3 position;
+    uint entity;
+    float3 normal;
+    uint _;
 };
 
 struct PushConstants {
@@ -101,26 +108,26 @@ FragOut fragmentMain(float4 fragCoord : SV_Position) {
     // clang-format on
     FragOut output;
 
+    uint4 b = uint4(round(gEntity.SubpassLoad() * 255.0));
+    uint entityId = b.r | (b.g << 8) | (b.b << 16) | (b.a << 24);
+    float3 normal = normalize(gNormal.SubpassLoad().xyz);
+    float3 position = gPosition.SubpassLoad().xyz;
+
     if (all(int2(fragCoord.xy) == int2(Pc.pointerCoords))) {
-        uint4 b = uint4(round(gEntity.SubpassLoad() * 255.0));
-        PickedEntity[0] = b.r | (b.g << 8) | (b.b << 16) | (b.a << 24);
+        Picker[0].entity = entityId;
+        Picker[0].normal = normal;
+        Picker[0].position = position;
     }
 
     float depth = gDepth.SubpassLoad().x;
-
     if (depth >= 1.0) {
         discard;
     }
 
-    uint4 b = uint4(round(gEntity.SubpassLoad() * 255.0));
-    uint entityId = b.r | (b.g << 8) | (b.b << 16) | (b.a << 24);
-
-    bool isPicked = entityId == PickedEntity[0];
-
-    float3 normal = normalize(gNormal.SubpassLoad().xyz);
-    float3 position = gPosition.SubpassLoad().xyz;
     float3 albedo = gAlbedo.SubpassLoad().rgb;
     float ao = gSSAO.SubpassLoad().r;
+
+    bool isPicked = entityId == Picker[0].entity;
 
     float aoStrength = 1.0;
     float3 baseColor = albedo * lerp(1.0, ao, aoStrength);

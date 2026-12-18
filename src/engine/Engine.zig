@@ -58,6 +58,7 @@ pub fn Ecs(
                 last_time = now;
 
                 self.systems.update(&self.entities, .fromEngine(engine, dt));
+
                 engine.physics.update(EntityStore, &self.entities);
 
                 engine.renderer.instancesFromWorld(EntityStore, engine.allocs.std, &self.entities) catch

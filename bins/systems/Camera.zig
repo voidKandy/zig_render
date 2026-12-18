@@ -117,7 +117,11 @@ pub fn syncResources(
     dst.* = self.gpu_camera.?;
 }
 
-pub fn update(self: *@This(), world: *shared.GameWorld, ctx: engine.engine.systems.UpdateContext) void {
+pub fn update(
+    self: *@This(),
+    world: *shared.GameWorld,
+    ctx: engine.engine.systems.UpdateContext,
+) void {
     var camera_ent = world.entityHandle(self.main_camera_entity.?) catch @panic("No entity??");
     var controller: *Controller = (camera_ent.accessComponentPtr(.camera) catch @panic("No camera component?")).camera;
     const trans: *engine.engine.world.WorldTransform = (camera_ent.accessComponentPtr(.world_transform) catch @panic("No transform component?")).world_transform;

@@ -156,6 +156,10 @@ fn initSystems(
     ecs.systems.addSystem(.DrawBackground, draw_background);
     try ecs.systems.initSystemEntities(.DrawBackground, &ecs.entities, &engine.resources);
 
+    // BAD
+    // system manager doesnt generate names how i thought it did :/
+    ecs.systems.addSystem(.@"GameWorld__struct_933 }))", .{});
+
     const maze_system_ci = shared.systems.Maze.CreateInfo{
         .main_camera_entity = ecs.systems.plexe.Camera.?.main_camera_entity.?,
         .push_constants = shared.systems.Maze.PushConstants{

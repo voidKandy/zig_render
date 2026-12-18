@@ -29,6 +29,53 @@ pub const engine = struct {
     pub const Renderer = @import("engine/rendering/Manager.zig");
 
     pub const systems = @import("engine/systems.zig");
+
+    /// Don't know how to organize this, maybe systems_internal module should be created?
+    ///
+    pub fn EntityPickingSystem(
+        GameWorld: type,
+    ) type {
+        return struct {
+            pub fn update(
+                _: *@This(),
+                gw: *GameWorld,
+                ctx: engine.systems.UpdateContext,
+            ) void {
+                const geom = ctx.renderer.geometry orelse return;
+                const picker = geom.entity_picker orelse return;
+
+                const strength = 5000.0;
+                if (ctx.input.mouse.clicked.contains(.left)) {
+                    std.log.warn(
+                        \\ CLICKED
+                        \\ trying to get entity: {d}
+                        \\ POS: {d}, {d}, {d}
+                        \\ NORMAL: {d}, {d}, {d}
+                    , .{
+                        picker.entity,
+                        picker.position.x,
+                        picker.position.y,
+                        picker.position.z,
+                        picker.normal.x,
+                        picker.normal.y,
+                        picker.normal.z,
+                    });
+                    const entity = gw.entityHandle(picker.entity) catch @panic("NO ENTITY");
+                    const body: *engine.world.RigidBody = (entity.accessComponentPtr(.rigid_body) catch @panic("No rigid_body component?")).rigid_body;
+
+                    const dir = picker.normal.mul(-1.0); // into the surface
+                    const impulse = bindings.box3d_usage.fromCoreVec3(dir.mul(strength));
+
+                    clibs.box3d.Body_ApplyLinearImpulse(
+                        body.id,
+                        impulse,
+                        bindings.box3d_usage.fromCoreVec3(picker.position),
+                        true,
+                    );
+                }
+            }
+        };
+    }
     pub const pipelines = @import("engine/pipelines.zig");
 
     test {

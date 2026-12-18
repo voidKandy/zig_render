@@ -20,15 +20,13 @@ const Mouse = struct {
     const Button = enum(u8) { left = 1, middle = 2, right = 3 };
     pub fn update(self: *@This(), event: sdl.Event) void {
         switch (sdl_usage.Event.from(event) catch return) {
-            .MouseButtonUp,
-            .MouseButtonDown,
-            => {
+            .MouseButtonDown => {
                 const button: Button = @fromBackingInt(@intCast(event.button.button));
-                if (event.type == sdl.EVENT_MOUSE_BUTTON_UP) {
-                    self.clicked.remove(button);
-                } else if (event.type == sdl.EVENT_MOUSE_BUTTON_UP) {
-                    self.clicked.insert(button);
-                }
+                self.clicked.insert(button);
+            },
+            .MouseButtonUp => {
+                const button: Button = @fromBackingInt(@intCast(event.button.button));
+                self.clicked.remove(button);
             },
             .MouseWheel => {
                 if (!imgui.GetIO().*.WantCaptureMouse) {

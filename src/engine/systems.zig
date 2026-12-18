@@ -7,8 +7,10 @@ pub const UpdateContext = struct {
     dt: f32,
     input: core.engine.Input,
     window: *core.clibs.sdl.Window,
+    renderer: *const core.engine.Renderer,
     pub fn fromEngine(engine: *core.engine.Engine, dt: f32) @This() {
         return .{
+            .renderer = &engine.renderer,
             .window = engine.window,
             .input = engine.input,
             .dt = dt,
@@ -87,6 +89,11 @@ pub fn SystemManager(
             types[i] = ?T;
         }
 
+        // for (names) |n| {
+        //     @compileLog(std.fmt.comptimePrint(
+        //         \\ SYSTEM NAME: '{s}'
+        //     , .{n}));
+        // }
         break :blk .{
             .tag = @Enum(u32, .exhaustive, &names, &values),
             .plexe = @Struct(

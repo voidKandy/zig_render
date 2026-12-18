@@ -15,6 +15,13 @@ const Vec3 = core.lib.math.Vec3;
 const Vec4 = core.lib.math.Vec4;
 const Mat4 = core.lib.math.Mat4;
 
+const EntityPicker = extern struct {
+    position: Vec3,
+    entity: u32,
+    normal: Vec3,
+    _pad: u32 = 0,
+};
+
 const Instance = extern struct {
     position: Vec3, // 0
     entity_id: u32, // 12
@@ -43,7 +50,8 @@ const MAX_INSTANCES = 64;
 ranges: std.AutoHashMapUnmanaged(u32, core.lib.mesh.RangeDesc) = .empty,
 instances: std.ArrayList(InstanceEntry) = .empty,
 instance_indices: std.ArrayListUnmanaged(u32) = .empty,
-picked_entity: ?u32 = null,
+entity_picker: ?EntityPicker = null,
+
 pipelines: GraphicsPipelines = undefined,
 camera_set_names: [core.engine.Engine.MAX_FRAMES_IN_FLIGHT][]const u8,
 
@@ -131,7 +139,7 @@ pub fn registerSetsAndBuffers(
         a,
         PICKED_ENTITY_BUFFER_NAME,
         .{
-            .alloc_size = @sizeOf(u32),
+            .alloc_size = @sizeOf(EntityPicker),
             .buffer_usage = vk.BUFFER_USAGE_STORAGE_BUFFER_BIT,
             .mem_usage = core.clibs.vma.MEMORY_USAGE_CPU_TO_GPU,
             .flags = 0,
@@ -208,9 +216,11 @@ pub fn syncResources(
     );
 
     const picked_entity_buffer = alloc_resources.mapped_buffers.buffers.get(PICKED_ENTITY_BUFFER_NAME).?;
-    const picked: *u32 = @ptrCast(@alignCast(picked_entity_buffer.mapped));
-    self.picked_entity = picked.*;
-    if (self.picked_entity == 0xFFFFFFFF) self.picked_entity = null;
+    const picked: *EntityPicker = @ptrCast(@alignCast(picked_entity_buffer.mapped));
+    if (picked.entity == 0xFFFFFFFF)
+        self.entity_picker = null
+    else
+        self.entity_picker = picked.*;
 }
 
 pub fn initPipeline(
@@ -544,8 +554,8 @@ pub fn drawImgui(self: *@This(), ctx: core.engine.systems.DrawImguiContext) void
         }
     }
 
-    if (self.picked_entity) |en|
-        imgui.Text("Hovered Entity: %u", en)
+    if (self.entity_picker) |en|
+        imgui.Text("Hovered Entity: %u", en.entity)
     else
         imgui.Text("No entity");
 
