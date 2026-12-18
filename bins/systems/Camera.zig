@@ -30,9 +30,6 @@ pub const CAMERA_SET_NAMES = blk: {
     break :blk n;
 };
 
-// pub const CAMERA_SET_NAME = "camera_set";
-// pub const CAMERA_RESOURCE_NAME = "camera";
-
 pub fn init(
     a: std.mem.Allocator,
     resources: *engine.resources.Manager,
@@ -61,7 +58,7 @@ pub fn initEntities(
         .screen_extent = self.screen_extent,
     };
     const start_pos =
-        engine.lib.math.Vec3.ONE.mul(4.0);
+        engine.lib.math.Vec3.ONE.mul(10.0);
 
     const transform = engine.engine.world.WorldTransform{
         .position = start_pos,

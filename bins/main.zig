@@ -53,7 +53,7 @@ pub fn main(init: std.process.Init) std.mem.Allocator.Error!void {
     const user_create_meshes = &[_]core.resources.Manager.Mesh3DCreateInfo{
         .{ .create_mesh = .{
             .info = .{
-                .mesh = try core.lib.mesh.Mesh3D.box(a, 10.0, 10.0, 1.0),
+                .mesh = try core.lib.mesh.Mesh3D.box(a, 100.0, 100.0, 1.0),
                 .name = "large_flat_box",
             },
         } },
@@ -298,17 +298,13 @@ fn createEntities(
         tx.position = .{
             .x = 2.0,
             .y = 1.5,
-            .z = -1.5,
+            .z = -10.5,
         };
         ent.addComponent(.world_transform, tx);
 
         var body_def = core.clibs.box3d.DefaultBodyDef();
         body_def.type = core.clibs.box3d.BODY_TYPE_STATIC;
-        body_def.position = .{
-            .x = 2.0,
-            .y = 1.5,
-            .z = -1.5,
-        };
+        body_def.position = core.bindings.box3d_usage.fromCoreVec3(tx.position);
         body_def.userData = @ptrCast(@constCast(ent.identifier));
 
         const body_id = core.clibs.box3d.CreateBody(physics.world, &body_def);

@@ -20,6 +20,7 @@ pub const UpdateContext = struct {
 pub const DrawImguiContext = struct {
     window: *core.clibs.sdl.Window,
     resources: *const core.resources.Manager,
+    renderer: *const core.engine.Renderer,
 
     pub fn fromEngine(
         engine: *core.engine.Engine,
@@ -27,6 +28,7 @@ pub const DrawImguiContext = struct {
         return .{
             .window = engine.window,
             .resources = &engine.resources,
+            .renderer = &engine.renderer,
         };
     }
 };

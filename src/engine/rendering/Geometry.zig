@@ -553,13 +553,6 @@ pub fn drawImgui(self: *@This(), ctx: core.engine.systems.DrawImguiContext) void
             }
         }
     }
-
-    if (self.entity_picker) |en|
-        imgui.Text("Hovered Entity: %u", en.entity)
-    else
-        imgui.Text("No entity");
-
-    imgui.Separator();
 }
 
 pub const GraphicsPipelines = struct {

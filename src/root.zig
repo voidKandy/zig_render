@@ -36,6 +36,29 @@ pub const engine = struct {
         GameWorld: type,
     ) type {
         return struct {
+            pub fn drawImgui(_: *@This(), _: *GameWorld, ctx: systems.DrawImguiContext) void {
+                var open = true;
+                const shown = clibs.imgui.Begin("Entity Picking", &open, clibs.imgui.WINDOW_ALWAYS_AUTO_RESIZE);
+                defer clibs.imgui.End();
+                if (!shown) return;
+                const geom = ctx.renderer.geometry orelse return;
+                if (geom.entity_picker) |en| {
+                    clibs.imgui.Text(
+                        \\ Hovered Entity: %u
+                        \\ Position: %.2f , %.2f, %.2f
+                        \\ Normal: %.2f , %.2f, %.2f
+                    ,
+                        en.entity,
+                        en.position.x,
+                        en.position.y,
+                        en.position.z,
+                        en.normal.x,
+                        en.normal.y,
+                        en.normal.z,
+                    );
+                } else clibs.imgui.Text("No entity");
+            }
+
             pub fn update(
                 _: *@This(),
                 gw: *GameWorld,

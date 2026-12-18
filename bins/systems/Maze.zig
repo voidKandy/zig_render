@@ -154,24 +154,11 @@ pub fn init(
         maze_quad,
     ) catch @panic("OOM");
 
-    // var mesh2d_entity = try world.entities.register(null);
-    // mesh2d_entity.addComponent(.mesh2D, core.engine.world.MaterialMesh2D.fromNames(resources, .{
-    //     .material = MAZE_RESOURCE_NAME,
-    //     .mesh = MAZE_RESOURCE_NAME,
-    // }));
-
-    // mesh2d_entity.addComponent(
-    //     .screen_transform,
-    //     core.engine.world.ScreenTransform{ .coords = coordinates },
-    // );
-
     return .{
         .maze = maze,
         .maze_gpu_cells = cells,
         .push_constants = ci.push_constants,
         .main_camera_entity = ci.main_camera_entity,
-        // .mesh3D_id = mesh3d_entity.identifier.*,
-        // .mesh2D_id = mesh2d_entity.identifier.*,
     };
 }
 
@@ -387,7 +374,7 @@ pub fn recordComputeCommands(
     );
 }
 
-pub fn drawImgui(self: *@This(), _: *shared.GameWorld, _: engine.engine.systems.DrawImguiContext) void {
+pub fn drawImgui(self: *@This(), world: *shared.GameWorld, ctx: engine.engine.systems.DrawImguiContext) void {
     var open = true;
     const shown = imgui.Begin("Maze", &open, engine.clibs.imgui.WINDOW_ALWAYS_AUTO_RESIZE);
     var seed: c_int = @intCast(self.maze.seed.?);
@@ -401,6 +388,36 @@ pub fn drawImgui(self: *@This(), _: *shared.GameWorld, _: engine.engine.systems.
         self.maze.threshold = @as(u64, @intCast(threshold));
         self.maze_update = true;
     }
+    const mesh2d = world.entityHandle(self.mesh2D_id.?) catch @panic("No mesh entity?");
+    const screen_tx: *engine.engine.world.ScreenTransform = (mesh2d.accessComponentPtr(.screen_transform) catch @panic("No screen transform?")).screen_transform;
+
+    const mesh2d_idx = ctx.resources.meshes2D.mesh_indices.get(MAZE_RESOURCE_NAME).?;
+    const mesh_bounds = ctx.resources.meshes2D.bounds.items[mesh2d_idx];
+    var window_width: c_int, var window_height: c_int = .{ undefined, undefined };
+    engine.bindings.sdl_usage.checkSdl(engine.clibs.sdl.GetWindowSize(
+        ctx.window,
+        &window_width,
+        &window_height,
+    ));
+
+    const aspect = @as(f32, @floatFromInt(window_width)) /
+        @as(f32, @floatFromInt(window_height));
+
+    const min_x = -mesh_bounds.min.x / aspect;
+    const max_x = 1.0 - mesh_bounds.max.x / aspect;
+
+    _ = imgui.SliderFloat(
+        "X",
+        &screen_tx.coords.x,
+        min_x,
+        max_x,
+    );
+    _ = imgui.SliderFloat(
+        "Y",
+        &screen_tx.coords.y,
+        -mesh_bounds.min.y,
+        1.0 - mesh_bounds.max.y,
+    );
 
     if (imgui.Button(
         "Recreate mesh?",
