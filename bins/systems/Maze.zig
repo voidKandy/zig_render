@@ -181,13 +181,13 @@ pub fn initEntities(
 
     const mesh2d_idx = resources.meshes2D.mesh_indices.get(MAZE_RESOURCE_NAME).?;
     const mesh_bounds = resources.meshes2D.bounds.items[mesh2d_idx];
-    const mesh_width = mesh_bounds.max.x - mesh_bounds.min.x;
-    const mesh_height = mesh_bounds.max.y - mesh_bounds.min.y;
+    const half_w = (mesh_bounds.max.x - mesh_bounds.min.x) * 0.5;
+    const half_h = (mesh_bounds.max.y - mesh_bounds.min.y) * 0.5;
 
     const margin: f32 = 0.05;
     const coordinates = engine.lib.math.Vec2.make(
-        1.0 - (mesh_width / 2.0) - margin,
-        1.0 - margin - mesh_height,
+        1.0 - margin - half_w,
+        1.0 - margin - half_h,
     );
 
     mesh2d_entity.addComponent(

@@ -25,6 +25,10 @@ pub const Vec2 = extern struct {
         return .{ .x = array[0], .y = array[1] };
     }
 
+    pub inline fn mul(self: @This(), val: f32) @This() {
+        return make(self.x * val, self.y * val);
+    }
+
     pub inline fn make(x: f32, y: f32) Vec2 {
         return .{ .x = x, .y = y };
     }

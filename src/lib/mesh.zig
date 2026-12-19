@@ -262,14 +262,16 @@ pub const Mesh2D = struct {
     }
 
     /// Is NDC coordinates [-1..1]
-    /// it's origin in its leftmost bottom corner
+    /// it's origin is its center
     /// input width/height are percentages of the viewport size
     pub fn ndcQuad(a: std.mem.Allocator, w: f32, h: f32) std.mem.Allocator.Error!@This() {
+        const hw = w * 0.5;
+        const hh = h * 0.5;
         const vertices = [_]Vertex2D{
-            .{ .position = Vec2.make(0, 0), .uv = Vec2.make(0, 0) },
-            .{ .position = Vec2.make(w, 0), .uv = Vec2.make(1, 0) },
-            .{ .position = Vec2.make(w, h), .uv = Vec2.make(1, 1) },
-            .{ .position = Vec2.make(0, h), .uv = Vec2.make(0, 1) },
+            .{ .position = Vec2.make(-hw, -hh), .uv = Vec2.make(0, 0) },
+            .{ .position = Vec2.make(hw, -hh), .uv = Vec2.make(1, 0) },
+            .{ .position = Vec2.make(hw, hh), .uv = Vec2.make(1, 1) },
+            .{ .position = Vec2.make(-hw, hh), .uv = Vec2.make(0, 1) },
         };
         const indices = [_]u32{ 0, 1, 2, 0, 2, 3 };
         return init(a, &vertices, &indices);

@@ -50,10 +50,16 @@ const MAX_INSTANCES = 64;
 ranges: std.AutoHashMapUnmanaged(u32, core.lib.mesh.RangeDesc) = .empty,
 instances: std.ArrayList(InstanceEntry) = .empty,
 instance_indices: std.ArrayListUnmanaged(u32) = .empty,
+/// Framebuffer-pixel coordinates to sample this frame, or null for "no pick".
+pick_point: ?core.lib.math.Vec2 = null,
 entity_picker: ?EntityPicker = null,
 
 pipelines: GraphicsPipelines = undefined,
 camera_set_names: [core.engine.Engine.MAX_FRAMES_IN_FLIGHT][]const u8,
+
+pub fn setPickPoint(self: *@This(), p: ?core.lib.math.Vec2) void {
+    self.pick_point = p;
+}
 
 pub fn updateBufferSets(
     device: vk.Device,
@@ -314,7 +320,6 @@ pub fn recordCommands(
     resources: *const core.resources.Manager,
     allocated_resources: *const core.resources.Manager.AllocatedData,
     frame_idx: u32,
-    input: *const core.engine.Input,
     cmd: vk.CommandBuffer,
 ) void {
     const gbuffer_sets = GraphicsPipelines.GBufferDescription.Sets.init(.{
@@ -422,6 +427,8 @@ pub fn recordCommands(
         0,
         null,
     );
+
+    const p = self.pick_point orelse core.lib.math.Vec2{ .x = -1, .y = -1 };
     vk.CmdPushConstants(
         cmd,
         self.pipelines.final_layout,
@@ -430,7 +437,7 @@ pub fn recordCommands(
         @sizeOf(GraphicsPipelines.FinalPushConstants),
         &GraphicsPipelines.FinalPushConstants{
             .dither_params = self.pipelines.dither_params,
-            .pointer_coords = input.mouse.coords,
+            .pointer_coords = p,
         },
     );
     vk.CmdDraw(cmd, 3, 1, 0, 0);

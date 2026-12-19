@@ -8,7 +8,7 @@ pub const systems = struct {
     pub const Maze = @import("systems/Maze.zig");
 };
 
-pub const EntityPicking = engine.engine.EntityPickingSystem(GameWorld);
+pub const EntityPicking = engine.engine.systems.InternalSystems(GameWorld).EntityPicking;
 
 pub const SystemManager = engine.engine.systems.SystemManager(GameWorld, &[_]type{
     systems.Maze,

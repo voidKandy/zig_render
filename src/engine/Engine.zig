@@ -238,7 +238,6 @@ pub fn Ecs(
                 &engine.resources,
                 &engine.allocated_resources,
                 engine.frames.current_idx,
-                &engine.input,
                 frame.main_command_buffer,
             );
             c.imgui.impl_vulkan.RenderDrawData(c.imgui.GetDrawData(), frame.main_command_buffer);

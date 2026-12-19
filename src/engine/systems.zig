@@ -7,7 +7,7 @@ pub const UpdateContext = struct {
     dt: f32,
     input: core.engine.Input,
     window: *core.clibs.sdl.Window,
-    renderer: *const core.engine.Renderer,
+    renderer: *core.engine.Renderer,
     pub fn fromEngine(engine: *core.engine.Engine, dt: f32) @This() {
         return .{
             .renderer = &engine.renderer,
@@ -323,6 +323,142 @@ pub fn SystemManager(
     };
 
     return Manager;
+}
+
+pub fn InternalSystems(
+    GameWorld: type,
+) type {
+    return struct {
+        pub const EntityPicking = struct {
+            pub const Source = union(enum) {
+                none,
+                mouse,
+                point: core.lib.math.Vec2,
+                entity: u32, // entity whose screen position to sample
+            };
+
+            source: Source = .mouse,
+            pixel_scale: f32 = 1.0,
+            was_down: bool = false,
+
+            const PICKER_MESH_NAME = "picker_mesh";
+
+            pub fn init(
+                a: std.mem.Allocator,
+                resources: *core.resources.Manager,
+            ) std.mem.Allocator.Error!@This() {
+                const quad_size = 0.002;
+                const quad = core.lib.mesh.Mesh2D.ndcQuad(a, quad_size, quad_size) catch @panic("failed to create picker quad");
+                defer quad.deinit(a);
+
+                try resources.meshes2D.appendMesh(
+                    a,
+                    PICKER_MESH_NAME,
+                    quad,
+                );
+
+                return .{};
+            }
+
+            pub fn initEntities(
+                self: *@This(),
+                world: *GameWorld,
+                resources: *const core.resources.Manager,
+            ) std.mem.Allocator.Error!void {
+                var center_screen_picker = try world.entities.register(null);
+                center_screen_picker.addComponent(.mesh2D, core.engine.world.MaterialMesh2D.fromNames(resources, .{
+                    .material = "debug.white",
+                    .mesh = PICKER_MESH_NAME,
+                }));
+
+                const center = core.lib.math.Vec2.make(
+                    0.5,
+                    0.5,
+                );
+
+                center_screen_picker.addComponent(
+                    .screen_transform,
+                    core.engine.world.ScreenTransform{ .coords = center },
+                );
+                self.source = .{ .entity = center_screen_picker.identifier.* };
+            }
+
+            pub fn drawImgui(self: *@This(), _: *GameWorld, ctx: DrawImguiContext) void {
+                var open = true;
+                const shown = core.clibs.imgui.Begin("Entity Picking", &open, core.clibs.imgui.WINDOW_ALWAYS_AUTO_RESIZE);
+                defer core.clibs.imgui.End();
+                if (!shown) return;
+
+                core.clibs.imgui.Text("Source: %s", @tagName(self.source).ptr);
+
+                const geom = ctx.renderer.geometry orelse return;
+                if (geom.entity_picker) |en| {
+                    core.clibs.imgui.Text(
+                        \\ Hovered Entity: %u
+                        \\ Position: %.2f , %.2f, %.2f
+                        \\ Normal: %.2f , %.2f, %.2f
+                    ,
+                        en.entity,
+                        en.position.x,
+                        en.position.y,
+                        en.position.z,
+                        en.normal.x,
+                        en.normal.y,
+                        en.normal.z,
+                    );
+                } else core.clibs.imgui.Text("No entity");
+            }
+
+            pub fn update(
+                self: *@This(),
+                gw: *GameWorld,
+                ctx: UpdateContext,
+            ) void {
+                const geom = if (ctx.renderer.geometry) |*g| g else return;
+
+                // 1. resolve the source to a framebuffer pixel
+                const point: ?core.lib.math.Vec2 = switch (self.source) {
+                    .none => null,
+                    .mouse => ctx.input.mouse.coords.mul(self.pixel_scale),
+                    .point => |p| p,
+                    .entity => |id| blk: {
+                        var ent = gw.entityHandle(id) catch @panic("Pick entity doesn't exist?");
+                        const tx: *core.engine.world.ScreenTransform = (ent.accessComponentPtr(.screen_transform) catch @panic("Pick entity doesn't have screen transform?")).screen_transform;
+
+                        const ext = ctx.renderer.swapchain.extent;
+                        const w: f32 = @floatFromInt(ext.width);
+                        const h: f32 = @floatFromInt(ext.height);
+
+                        break :blk core.lib.math.Vec2.make(
+                            tx.coords.x * w,
+                            (1.0 - tx.coords.y) * h, // coords.y = 0 is the screen bottom; SV_Position is top-down
+                        );
+                    },
+                };
+                geom.setPickPoint(point);
+
+                const down = ctx.input.mouse.clicked.contains(.left);
+                defer self.was_down = down;
+                if (!down
+                // or self.was_down
+                ) return;
+
+                const picker = geom.entity_picker orelse return;
+                const entity = gw.entityHandle(picker.entity) catch return;
+                const body: *core.engine.world.RigidBody =
+                    (entity.accessComponentPtr(.rigid_body) catch return).rigid_body;
+
+                const dir = picker.normal.mul(-1.0);
+                const impulse = core.bindings.box3d_usage.fromCoreVec3(dir.mul(5000.0));
+                core.clibs.box3d.Body_ApplyLinearImpulse(
+                    body.id,
+                    impulse,
+                    core.bindings.box3d_usage.fromCoreVec3(picker.position),
+                    true,
+                );
+            }
+        };
+    };
 }
 
 inline fn fnEql(a: std.lang.Type.Fn, b: std.lang.Type.Fn) bool {

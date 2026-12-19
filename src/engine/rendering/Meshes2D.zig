@@ -16,6 +16,7 @@ const Instance = extern struct {
     mesh_idx: u32,
     material_idx: u32,
     screen_coordinates: core.lib.math.Vec2,
+    // mesh_center: core.lib.math.Vec2,
 };
 
 /// HOLDS pointers to data owned by ECS
@@ -93,12 +94,15 @@ pub fn syncResources(self: *const @This(), alloc_resources: *const core.resource
     const aligned: [*]Instance = @ptrCast(
         @alignCast(alloc_resources.mapped_buffers.buffers.get(INSTANCES_BUFFER_NAME).?.mapped),
     );
-    for (self.instances.items, 0..) |entry, i|
+    for (self.instances.items, 0..) |entry, i| {
+        // const mesh_bounds = alloc_resources.meshes2D.bounds.items[entry.mesh_idx.*];
+        // const mesh_center = mesh_bounds.min.add(mesh_bounds.max).mul(0.5);
         aligned[i] = Instance{
             .mesh_idx = entry.mesh_idx.*,
             .material_idx = entry.material_idx.*,
             .screen_coordinates = entry.screen_coordinates.*,
         };
+    }
 }
 
 pub fn initPipeline(

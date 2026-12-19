@@ -235,10 +235,9 @@ pub fn recordCommands(
     resources: *const core.resources.Manager,
     allocated_resources: *const core.resources.Manager.AllocatedData,
     frame_idx: u32,
-    input: *const core.engine.Input,
     cmd: vk.CommandBuffer,
 ) void {
-    if (self.geometry) |m| m.recordCommands(resources, allocated_resources, frame_idx, input, cmd);
+    if (self.geometry) |m| m.recordCommands(resources, allocated_resources, frame_idx, cmd);
     if (self.physics_debug) |p| p.recordCommands(allocated_resources, frame_idx, cmd);
     if (self.meshes2D) |m| m.recordCommands(swapchain, resources, allocated_resources, cmd);
 }
