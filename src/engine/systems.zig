@@ -91,11 +91,6 @@ pub fn SystemManager(
             types[i] = ?T;
         }
 
-        // for (names) |n| {
-        //     @compileLog(std.fmt.comptimePrint(
-        //         \\ SYSTEM NAME: '{s}'
-        //     , .{n}));
-        // }
         break :blk .{
             .tag = @Enum(u32, .exhaustive, &names, &values),
             .plexe = @Struct(
@@ -328,6 +323,7 @@ pub fn SystemManager(
 pub fn InternalSystems(
     GameWorld: type,
 ) type {
+    const imgui = core.clibs.imgui;
     return struct {
         pub const EntityPicking = struct {
             pub const Source = union(enum) {
@@ -339,7 +335,7 @@ pub fn InternalSystems(
 
             source: Source = .mouse,
             pixel_scale: f32 = 1.0,
-            was_down: bool = false,
+            current_entity_id: ?u32 = null,
 
             const PICKER_MESH_NAME = "picker_mesh";
 
@@ -383,6 +379,50 @@ pub fn InternalSystems(
                 self.source = .{ .entity = center_screen_picker.identifier.* };
             }
 
+            fn drawEntityGui(id: u32, ctx: DrawImguiContext) void {
+                const geom = ctx.renderer.geometry orelse return;
+                const inst = blk: {
+                    for (geom.instances.items) |inst|
+                        if (inst.entity_id == id) break :blk inst;
+
+                    log.warn("Found no instance for {d}", .{id});
+                    return;
+                };
+
+                imgui.Text("Entity %u", id);
+                const mtl_name = ctx.resources.materials.material_names_reverse_lookup.get(inst.material_idx.*) orelse @panic("No material??");
+                imgui.Text("Material: %s, index: %d", mtl_name.ptr, inst.material_idx.*);
+
+                var mat_idx: c_int = @intCast(inst.material_idx.*);
+                const amt_mats = ctx.resources.materials.material_names_reverse_lookup.count();
+                if (imgui.InputInt("Material Index", &mat_idx)) {
+                    if (mat_idx >= amt_mats) {
+                        mat_idx = 0;
+                    } else if (mat_idx < 0) {
+                        mat_idx = @intCast(amt_mats - 1);
+                    }
+
+                    inst.material_idx.* = @as(u32, @intCast(mat_idx));
+                }
+
+                const mesh_name = ctx.resources.meshes3D.mesh_names_reverse_lookup.get(inst.mesh_idx.*) orelse @panic("No Mesh??");
+                const amt_meshes = ctx.resources.meshes3D.mesh_indices.count();
+                imgui.Text("Mesh: %s, index: %d", mesh_name.ptr, inst.mesh_idx.*);
+                var mesh_idx: c_int = @intCast(inst.mesh_idx.*);
+                if (imgui.InputInt("Mesh Index", &mesh_idx)) {
+                    if (mesh_idx >= amt_meshes) {
+                        mesh_idx = 0;
+                    } else if (mesh_idx < 0) {
+                        mesh_idx = @intCast(amt_meshes - 1);
+                    }
+                    inst.mesh_idx.* = @as(u32, @intCast(mesh_idx));
+                }
+                var u = inst.world_transform.scale.x;
+                if (imgui.SliderFloat("Scale", &u, 0.0, 10.0)) {
+                    inst.world_transform.scale = core.lib.math.Vec3.make(u, u, u);
+                }
+            }
+
             pub fn drawImgui(self: *@This(), _: *GameWorld, ctx: DrawImguiContext) void {
                 var open = true;
                 const shown = core.clibs.imgui.Begin("Entity Picking", &open, core.clibs.imgui.WINDOW_ALWAYS_AUTO_RESIZE);
@@ -407,6 +447,11 @@ pub fn InternalSystems(
                         en.normal.z,
                     );
                 } else core.clibs.imgui.Text("No entity");
+
+                if (self.current_entity_id) |id| {
+                    imgui.Separator();
+                    drawEntityGui(id, ctx);
+                }
             }
 
             pub fn update(
@@ -416,7 +461,6 @@ pub fn InternalSystems(
             ) void {
                 const geom = if (ctx.renderer.geometry) |*g| g else return;
 
-                // 1. resolve the source to a framebuffer pixel
                 const point: ?core.lib.math.Vec2 = switch (self.source) {
                     .none => null,
                     .mouse => ctx.input.mouse.coords.mul(self.pixel_scale),
@@ -431,31 +475,34 @@ pub fn InternalSystems(
 
                         break :blk core.lib.math.Vec2.make(
                             tx.coords.x * w,
-                            (1.0 - tx.coords.y) * h, // coords.y = 0 is the screen bottom; SV_Position is top-down
+                            (1.0 - tx.coords.y) * h,
                         );
                     },
                 };
                 geom.setPickPoint(point);
 
-                const down = ctx.input.mouse.clicked.contains(.left);
-                defer self.was_down = down;
-                if (!down
-                // or self.was_down
-                ) return;
+                const right_down = ctx.input.mouse.clicked.contains(.right);
+                if (right_down) {
+                    const picker = geom.entity_picker orelse return;
+                    const entity = gw.entityHandle(picker.entity) catch return;
+                    const body: *core.engine.world.RigidBody =
+                        (entity.accessComponentPtr(.rigid_body) catch return).rigid_body;
 
-                const picker = geom.entity_picker orelse return;
-                const entity = gw.entityHandle(picker.entity) catch return;
-                const body: *core.engine.world.RigidBody =
-                    (entity.accessComponentPtr(.rigid_body) catch return).rigid_body;
+                    const dir = picker.normal.mul(-1.0);
+                    const impulse = core.bindings.box3d_usage.fromCoreVec3(dir.mul(5000.0));
+                    core.clibs.box3d.Body_ApplyLinearImpulse(
+                        body.id,
+                        impulse,
+                        core.bindings.box3d_usage.fromCoreVec3(picker.position),
+                        true,
+                    );
+                }
 
-                const dir = picker.normal.mul(-1.0);
-                const impulse = core.bindings.box3d_usage.fromCoreVec3(dir.mul(5000.0));
-                core.clibs.box3d.Body_ApplyLinearImpulse(
-                    body.id,
-                    impulse,
-                    core.bindings.box3d_usage.fromCoreVec3(picker.position),
-                    true,
-                );
+                const left_down = ctx.input.mouse.clicked.contains(.left);
+                if (left_down) {
+                    const picker = geom.entity_picker orelse return;
+                    self.current_entity_id = picker.entity;
+                }
             }
         };
     };

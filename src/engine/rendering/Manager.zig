@@ -244,7 +244,7 @@ pub fn recordCommands(
 
 pub fn drawImgui(self: *@This(), World: type, world: *World, ctx: core.engine.systems.DrawImguiContext) void {
     if (self.meshes2D) |*m| m.drawImgui(ctx);
-    if (self.geometry) |*m| m.drawImgui(ctx);
+    // if (self.geometry) |*m| m.drawImgui(ctx);
     if (self.physics_debug) |*p| p.drawImgui(World, world, ctx);
 }
 

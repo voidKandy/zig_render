@@ -44,15 +44,16 @@ VertOut vertexMain(VertIn input, uint vertexID : SV_VertexID, uint instanceID : 
 
     output.uv = input.uv;
 
-    float aspect = DrawInstance.windowResolution.x / DrawInstance.windowResolution.y;
-    float2 local = input.position;
-    local.x /= aspect;
+    float2 res = DrawInstance.windowResolution;
 
-    float2 screenPos = instance.screenPosition + local;
+    // mesh units are screen-fractions of the height
+    float2 offsetPx = round(input.position * res.y);
+    float2 centerPx = round(instance.screenPosition * res);
+    float2 px = centerPx + offsetPx;
 
     float2 ndc;
-    ndc.x = screenPos.x * 2.0 - 1.0;
-    ndc.y = -(screenPos.y * 2.0 - 1.0);
+    ndc.x = px.x / res.x * 2.0 - 1.0;
+    ndc.y = -(px.y / res.y * 2.0 - 1.0);
 
     output.position = float4(ndc, 0.0, 1.0);
     output.materialIdx = instance.materialIndex;
