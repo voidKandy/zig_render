@@ -222,7 +222,7 @@ pub fn deinit(self: *@This(), allocs: engine.engine.Allocators, device: vk.Devic
 
 pub fn initComputePipelines(
     self: *@This(),
-    device: vk.Device,
+    common: engine.engine.pipelines.Common,
     resources: engine.resources.Manager,
     alloc_cbs: ?*vk.AllocationCallbacks,
 ) void {
@@ -235,7 +235,7 @@ pub fn initComputePipelines(
         .maze_buffer = resources.mapped_buffers.buffer_set_layouts.get(COMPUTE_MAZE_SET_NAME).?.layout,
     });
 
-    self.pipeline = ComputePipeline.init(device, layouts, alloc_cbs);
+    self.pipeline = ComputePipeline.init(common, layouts, alloc_cbs);
 }
 
 pub fn registerSets(a: std.mem.Allocator, device: vk.Device, resources: *engine.resources.Manager, alloc_cbs: ?*vk.AllocationCallbacks) std.mem.Allocator.Error!void {
@@ -453,32 +453,34 @@ const ComputePipeline = struct {
     }
 
     fn init(
-        device: vk.Device,
+        common: engine.engine.pipelines.Common,
         layouts: Description.Layouts,
         alloc_cbs: ?*vk.AllocationCallbacks,
     ) @This() {
         var self = @This(){};
         const maze_shader = engine.engine.shaders.createShaderModule(
+            "/maze.slang",
             "maze",
-            device,
+            common.shader_session,
+            common.device,
             alloc_cbs,
-        ) orelse @panic("failed to create maze compute shader module");
-        defer vk.DestroyShaderModule(device, maze_shader, alloc_cbs);
+        ) catch @panic("failed to create maze compute shader module");
+        defer vk.DestroyShaderModule(common.device, maze_shader, alloc_cbs);
 
-        self.layout = Description.createPipelineLayout(layouts, device, alloc_cbs);
+        self.layout = Description.createPipelineLayout(layouts, common.device, alloc_cbs);
 
         const stage = vk.PipelineShaderStageCreateInfo{
             .sType = vk.STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
             .stage = vk.SHADER_STAGE_COMPUTE_BIT,
             .module = maze_shader,
-            .pName = "mazeMain",
+            .pName = "main",
         };
         const ci = vk.ComputePipelineCreateInfo{
             .sType = vk.STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
             .layout = self.layout,
             .stage = stage,
         };
-        checkVk(vk.CreateComputePipelines(device, null, 1, &ci, alloc_cbs, &self.pipeline)) catch
+        checkVk(vk.CreateComputePipelines(common.device, null, 1, &ci, alloc_cbs, &self.pipeline)) catch
             @panic("failed to create main compute pipeline");
 
         return self;

@@ -95,10 +95,12 @@ pub fn initPipeline(
     alloc_cbs: ?*vk.AllocationCallbacks,
 ) void {
     const shader = core.engine.shaders.createShaderModule(
+        "/box3d_debug.slang",
         "box3d_debug",
+        common.shader_session,
         common.device,
         alloc_cbs,
-    ) orelse @panic("failed to create vert shader module");
+    ) catch @panic("failed to create vert shader module");
     defer vk.DestroyShaderModule(
         common.device,
         shader,

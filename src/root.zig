@@ -2,6 +2,58 @@
 
 const std = @import("std");
 pub const clibs = @import("clibs/root.zig");
+
+const zslang = @import("zslang");
+
+test "verifyAbi passes against the linked libslang" {
+    try zslang.verifyAbi(std.testing.allocator);
+}
+
+test "compile a trivial Slang module to MSL" {
+    const two_entry_points =
+        \\[shader("vertex")]
+        \\float4 vsMain(uint id : SV_VertexID) : SV_Position {
+        \\    return float4(float(id), 0, 0, 1);
+        \\}
+        \\
+        \\[shader("fragment")]
+        \\float4 fsMain() : SV_Target {
+        \\    return float4(1, 0, 0, 1);
+        \\}
+    ;
+
+    const gpa = std.testing.allocator;
+
+    const global = try zslang.GlobalSession.create();
+    defer global.deinit();
+
+    var diag: zslang.Diagnostics = .{};
+    defer diag.deinit();
+
+    const blob = zslang.util.compileAndLinkProgramToTargetCode(gpa, global, .{
+        .source = two_entry_points,
+        .module_name = "smoke",
+        .path = "smoke.slang",
+        .format = .spirv,
+        .matrix_layout = .unknown,
+    }, &diag) catch |err| {
+        std.debug.print("compile failed: {s}\ndiagnostics: {s}\n", .{ @errorName(err), diag.text() });
+        return err;
+    };
+    defer blob.deinit();
+
+    const msl = blob.bytes();
+    // A non-empty blob means the `IBlob` pointer/length slots read back the
+    // buffer Slang actually produced, and both entry-point names surviving to
+    // the output means discovery and composition included each of them. Those
+    // names come from the source above, so they track this binding rather than
+    // Slang's codegen style — nothing here asserts how Slang spells its
+    // preamble or its stage attributes, which is Slang's business to change.
+    try std.testing.expect(msl.len > 0);
+    try std.testing.expect(std.mem.indexOf(u8, msl, "vsMain") != null);
+    try std.testing.expect(std.mem.indexOf(u8, msl, "fsMain") != null);
+}
+
 pub const bindings = struct {
     pub const vma_usage = @import("bindings/vma_usage.zig");
     pub const sdl_usage = @import("bindings/sdl_usage.zig");

@@ -1,5 +1,6 @@
 const std = @import("std");
 const core = @import("../root.zig");
+const zslang = @import("zslang");
 const c = core.clibs;
 const vku = core.bindings.vulkan_usage;
 const frames_mod = core.engine.frames;
@@ -137,13 +138,14 @@ pub fn Ecs(
         ) void {
             const graphics_common = core.engine.pipelines.Common{
                 .device = engine.logical_device.handle,
+                .shader_session = engine.shader_session,
                 .render_pass = engine.renderer.main_render_pass,
                 .window_extent = engine.renderer.swapchain.extent,
             };
 
             engine.renderer.initPipelines(graphics_common, &engine.resources, engine.alloc_cbs);
             self.systems.initComputePipelines(
-                engine.logical_device.handle,
+                graphics_common,
                 engine.resources,
                 engine.alloc_cbs,
             );
@@ -349,6 +351,7 @@ allocated_resources: core.resources.Manager.AllocatedData = undefined,
 resources: core.resources.Manager = undefined,
 physics: core.engine.Physics = undefined,
 renderer: core.engine.Renderer = undefined,
+shader_session: zslang.GlobalSession = undefined,
 
 frames: frames_mod.FramesContainer(MAX_FRAMES_IN_FLIGHT) = .{},
 
@@ -373,10 +376,12 @@ pub fn init(
         .physics = core.engine.Physics.init(.{
             .allocator = a,
         }) catch @panic("OOM"),
+        .shader_session = zslang.GlobalSession.create() catch @panic("Failed to create slang session"),
     };
 
-    self.initWindow();
+    core.engine.shaders.CachedShaders.init(self.allocs.std, self.io, "shaders");
 
+    self.initWindow();
     self.initVulkan();
     self.renderer = core.engine.Renderer.init(self.allocs, .{
         .meshes2D = true,
@@ -416,6 +421,8 @@ pub fn init(
 pub fn deinit(self: *Engine) void {
     checkVk(vk.DeviceWaitIdle(self.logical_device.handle)) catch @panic("Failed to wait for device idle");
 
+    self.shader_session.deinit();
+    core.engine.shaders.CachedShaders.deinit(self.allocs.std);
     c.imgui.impl_vulkan.Shutdown();
     vk.DestroyDescriptorPool(self.logical_device.handle, self.imgui_descriptor_pool, self.alloc_cbs);
 

@@ -32,7 +32,7 @@ StructuredBuffer<MazeCell> Cells;
 // clang-format off
 [shader("compute")]
 [numthreads(8, 8, 1)]
-void mazeMain(uint3 dispatchId : SV_DispatchThreadID)
+void main(uint3 dispatchId : SV_DispatchThreadID)
 {
     // clang-format on
     uint2 pixel = dispatchId.xy;

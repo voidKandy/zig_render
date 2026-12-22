@@ -236,10 +236,12 @@ pub fn initPipeline(
     alloc_cbs: ?*vk.AllocationCallbacks,
 ) void {
     const fin_shader = core.engine.shaders.createShaderModule(
+        "/deferred/final.slang",
         "deferred_final",
+        common.shader_session,
         common.device,
         alloc_cbs,
-    ) orelse @panic("failed to create vert shader module");
+    ) catch @panic("failed to create vert shader module");
     defer vk.DestroyShaderModule(
         common.device,
         fin_shader,
@@ -254,10 +256,12 @@ pub fn initPipeline(
     });
 
     const gbuf_shader = core.engine.shaders.createShaderModule(
+        "/deferred/gbuffer.slang",
         "deferred_gbuffer",
+        common.shader_session,
         common.device,
         alloc_cbs,
-    ) orelse @panic("failed to create vert shader module");
+    ) catch @panic("failed to create vert shader module");
     defer vk.DestroyShaderModule(
         common.device,
         gbuf_shader,
@@ -276,10 +280,12 @@ pub fn initPipeline(
     });
 
     const ssao_shader = core.engine.shaders.createShaderModule(
+        "/deferred/ssao.slang",
         "deferred_ssao",
+        common.shader_session,
         common.device,
         alloc_cbs,
-    ) orelse @panic("failed to create vert shader module");
+    ) catch @panic("failed to create vert shader module");
     defer vk.DestroyShaderModule(
         common.device,
         ssao_shader,
@@ -506,61 +512,6 @@ pub fn instancesFromWorld(self: *@This(), World: type, a: std.mem.Allocator, wor
     self.instance_indices = instance_indices;
     self.ranges = ranges;
 }
-
-// pub fn drawImgui(self: *@This(), ctx: core.engine.systems.DrawImguiContext) void {
-// var open = true;
-// const shown = imgui.Begin("Geometry Rendering", &open, core.clibs.imgui.WINDOW_ALWAYS_AUTO_RESIZE);
-// defer imgui.End();
-// if (!shown) return;
-
-// var iter = self.ranges.iterator();
-// while (iter.next()) |entry| {
-//     const start = entry.value_ptr.*.offset;
-//     const end = start + entry.value_ptr.range;
-
-//     for (self.instances.items[start..end]) |*inst| {
-//         var buf: [64]u8 = undefined;
-//         const zbuf = std.fmt.bufPrintSentinel(&buf, "instance: {d}", .{inst.entity_id}, 0) catch @panic("Buffer couldnt print??");
-//         if (imgui.TreeNode(zbuf.ptr)) {
-//             defer imgui.TreePop();
-//             const mtl_name = ctx.resources.materials.material_names_reverse_lookup.get(inst.material_idx.*) orelse @panic("No material??");
-//             imgui.Text("Material: %s, index: %d", mtl_name.ptr, inst.material_idx.*);
-
-//             // const mat_name = self.materials.material_names_reverse_lookup.get(@as(usize, @intCast(mat_idx))).?;
-//             // imgui.Text("Material Name: %s", mat_name.ptr);
-
-//             var mat_idx: c_int = @intCast(inst.material_idx.*);
-//             const amt_mats = ctx.resources.materials.material_names_reverse_lookup.count();
-//             if (imgui.InputInt("Material Index", &mat_idx)) {
-//                 if (mat_idx >= amt_mats) {
-//                     mat_idx = 0;
-//                 } else if (mat_idx < 0) {
-//                     mat_idx = @intCast(amt_mats - 1);
-//                 }
-
-//                 inst.material_idx.* = @as(u32, @intCast(mat_idx));
-//             }
-
-//             const mesh_name = ctx.resources.meshes3D.mesh_names_reverse_lookup.get(inst.mesh_idx.*) orelse @panic("No Mesh??");
-//             const amt_meshes = ctx.resources.meshes3D.mesh_indices.count();
-//             imgui.Text("Mesh: %s, index: %d", mesh_name.ptr, inst.mesh_idx.*);
-//             var mesh_idx: c_int = @intCast(inst.mesh_idx.*);
-//             if (imgui.InputInt("Mesh Index", &mesh_idx)) {
-//                 if (mesh_idx >= amt_meshes) {
-//                     mesh_idx = 0;
-//                 } else if (mesh_idx < 0) {
-//                     mesh_idx = @intCast(amt_meshes - 1);
-//                 }
-//                 inst.mesh_idx.* = @as(u32, @intCast(mesh_idx));
-//             }
-//             var u = inst.world_transform.scale.x;
-//             if (imgui.SliderFloat("Scale", &u, 0.0, 10.0)) {
-//                 inst.world_transform.scale = core.lib.math.Vec3.make(u, u, u);
-//             }
-//         }
-//     }
-// }
-// }
 
 pub const GraphicsPipelines = struct {
     pub const MeshInstanceConstants = extern struct {

@@ -1,5 +1,6 @@
 vkguide-zig-main
 .zig-cache
+zig-pkg
 zig-out
 .DS_Store
 .DS_Store

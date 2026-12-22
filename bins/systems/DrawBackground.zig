@@ -44,7 +44,7 @@ pub fn init(
 
 pub fn initComputePipelines(
     self: *@This(),
-    device: vk.Device,
+    common: engine.engine.pipelines.Common,
     resources: engine.resources.Manager,
     alloc_cbs: ?*vk.AllocationCallbacks,
 ) void {
@@ -53,7 +53,7 @@ pub fn initComputePipelines(
     });
 
     self.pipeline =
-        ComputePipeline.init(device, layouts, alloc_cbs);
+        ComputePipeline.init(common, layouts, alloc_cbs);
 }
 
 pub fn deinit(self: *@This(), _: engine.engine.Allocators, device: vk.Device, alloc_cbs: ?*vk.AllocationCallbacks) void {
@@ -266,13 +266,13 @@ pub const ComputePipeline = struct {
     }
 
     pub fn init(
-        device: vk.Device,
+        common: engine.engine.pipelines.Common,
         layouts: Description.Layouts,
         alloc_cbs: ?*vk.AllocationCallbacks,
     ) @This() {
         var self = @This(){};
 
-        self.layout = Description.createPipelineLayout(layouts, device, alloc_cbs);
+        self.layout = Description.createPipelineLayout(layouts, common.device, alloc_cbs);
         self.effects = std.EnumMap(Effect, EffectData).initFull(.{});
         inline for (comptime std.enums.values(Effect)) |eff| {
             defer log.warn(
@@ -280,12 +280,14 @@ pub const ComputePipeline = struct {
             , .{@tagName(eff)});
 
             const shader = engine.engine.shaders.createShaderModule(
+                "/background.slang",
                 "background",
-                device,
+                common.shader_session,
+                common.device,
                 alloc_cbs,
-            ) orelse @panic("failed to create maze compute shader module");
+            ) catch @panic("failed to create maze compute shader module");
 
-            defer vk.DestroyShaderModule(device, shader, alloc_cbs);
+            defer vk.DestroyShaderModule(common.device, shader, alloc_cbs);
 
             var entry = self.effects.getPtr(eff).?;
 
@@ -305,7 +307,7 @@ pub const ComputePipeline = struct {
             };
 
             entry.push_constants = eff.defaultPushConstants();
-            checkVk(vk.CreateComputePipelines(device, null, 1, &ci, alloc_cbs, &entry.pipeline)) catch @panic("failed to create compute pipeline");
+            checkVk(vk.CreateComputePipelines(common.device, null, 1, &ci, alloc_cbs, &entry.pipeline)) catch @panic("failed to create compute pipeline");
         }
 
         return self;

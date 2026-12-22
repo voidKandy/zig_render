@@ -286,13 +286,13 @@ pub fn SystemManager(
 
         pub fn initComputePipelines(
             self: *@This(),
-            device: vk.Device,
+            common: core.engine.pipelines.Common,
             resources: core.resources.Manager,
             alloc_cbs: ?*vk.AllocationCallbacks,
         ) void {
             inline for (ALL_TAGS) |tag| {
                 if (@hasDecl(SYSTEM_TYPES.get(tag), @src().fn_name))
-                    if (@field(self.plexe, @tagName(tag))) |*f| f.initComputePipelines(device, resources, alloc_cbs);
+                    if (@field(self.plexe, @tagName(tag))) |*f| f.initComputePipelines(common, resources, alloc_cbs);
             }
         }
 

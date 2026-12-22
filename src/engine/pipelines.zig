@@ -4,6 +4,7 @@ const log = std.log.scoped(.pipelines);
 const clibs = core.clibs;
 const bindings = core.bindings;
 const Renderer = core.engine.Renderer;
+const zslang = @import("zslang");
 
 const DescriptionOptions = struct {
     /// Should be an enum type
@@ -24,6 +25,7 @@ pub const Common = struct {
     device: clibs.vk.Device,
     render_pass: clibs.vk.RenderPass,
     window_extent: clibs.vk.Extent2D,
+    shader_session: zslang.GlobalSession,
 };
 
 /// Helper function for describing both graphics and compute pipelines
